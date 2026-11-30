@@ -13,4 +13,18 @@ namespace BelongingMaps.API.Models
         public string CurrentPassword { get; set; } = "";
         public string NewPassword { get; set; } = "";
     }
+
+    // Body for POST /api/auth/forgot-password.
+    public class ForgotPasswordRequest
+    {
+        public string Username { get; set; } = "";
+    }
+
+    // Body for POST /api/auth/reset-password.
+    public class ResetPasswordRequest
+    {
+        public string Username { get; set; } = "";
+        public string Code { get; set; } = "";
+        public string NewPassword { get; set; } = "";
+    }
 }

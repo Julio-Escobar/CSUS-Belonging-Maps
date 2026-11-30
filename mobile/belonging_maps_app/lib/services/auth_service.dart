@@ -41,6 +41,30 @@ enum ChangePasswordResult {
   notLoggedIn,
 }
 
+/// What happened when an admin asked for a recovery code by email.
+enum ForgotPasswordResult {
+  /// Request accepted. The server gives the same answer for unknown
+  /// usernames, so this does not prove the account exists.
+  sent,
+
+  /// The server has no recovery email set up (503) or sending failed (502).
+  unavailable,
+
+  serverUnreachable,
+  missingBaseUrl,
+}
+
+/// What happened when an admin tried to reset their password with the code.
+enum ResetPasswordResult {
+  success,
+
+  /// Code is wrong, expired, already used, or the password was rejected.
+  rejected,
+
+  serverUnreachable,
+  missingBaseUrl,
+}
+
 /// Holds the admin flag for the whole app and talks to the backend login
 /// endpoint. The flag is saved with SharedPreferences so an admin stays logged
 /// in across app restarts (P1-216) until they log out (P1-217).
@@ -193,6 +217,83 @@ class AuthService {
       return ChangePasswordResult.serverUnreachable;
     } on http.ClientException {
       return ChangePasswordResult.serverUnreachable;
+    } finally {
+      if (client == null) httpClient.close();
+    }
+  }
+
+  /// POSTs to /api/auth/forgot-password. The backend emails a 6 digit code to
+  /// the admin recovery address on the server, not to anything typed here.
+  static Future<ForgotPasswordResult> requestRecoveryCode(
+    String username, {
+    http.Client? client,
+  }) async {
+    final base = baseUrl;
+    if (base == null) return ForgotPasswordResult.missingBaseUrl;
+
+    final url = Uri.parse('$base/api/auth/forgot-password');
+    final httpClient = client ?? http.Client();
+
+    try {
+      final response = await httpClient
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'username': username}),
+          )
+          .timeout(loginTimeout);
+
+      if (response.statusCode == 200) return ForgotPasswordResult.sent;
+      if (response.statusCode == 502 || response.statusCode == 503) {
+        return ForgotPasswordResult.unavailable;
+      }
+      return ForgotPasswordResult.serverUnreachable;
+    } on TimeoutException {
+      return ForgotPasswordResult.serverUnreachable;
+    } on SocketException {
+      return ForgotPasswordResult.serverUnreachable;
+    } on http.ClientException {
+      return ForgotPasswordResult.serverUnreachable;
+    } finally {
+      if (client == null) httpClient.close();
+    }
+  }
+
+  /// POSTs to /api/auth/reset-password with the emailed [code].
+  static Future<ResetPasswordResult> resetPassword(
+    String username,
+    String code,
+    String newPassword, {
+    http.Client? client,
+  }) async {
+    final base = baseUrl;
+    if (base == null) return ResetPasswordResult.missingBaseUrl;
+
+    final url = Uri.parse('$base/api/auth/reset-password');
+    final httpClient = client ?? http.Client();
+
+    try {
+      final response = await httpClient
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'username': username,
+              'code': code,
+              'newPassword': newPassword,
+            }),
+          )
+          .timeout(loginTimeout);
+
+      if (response.statusCode == 200) return ResetPasswordResult.success;
+      if (response.statusCode == 400) return ResetPasswordResult.rejected;
+      return ResetPasswordResult.serverUnreachable;
+    } on TimeoutException {
+      return ResetPasswordResult.serverUnreachable;
+    } on SocketException {
+      return ResetPasswordResult.serverUnreachable;
+    } on http.ClientException {
+      return ResetPasswordResult.serverUnreachable;
     } finally {
       if (client == null) httpClient.close();
     }
