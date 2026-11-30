@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../widgets/hamburger_menu.dart';
 import '../services/auth_service.dart';
 import '../services/login_lockout.dart';
+import 'forgot_password_screen.dart';
 import 'welcome_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -123,6 +124,20 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Text("Login"),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _isLoading
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ForgotPasswordScreen(
+                          client: widget.client,
+                          initialUsername: usernameController.text.trim(),
+                        ),
+                      ),
+                    ),
+              child: const Text("Forgot password?"),
             ),
           ],
         ),
