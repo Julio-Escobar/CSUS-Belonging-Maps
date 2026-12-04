@@ -45,9 +45,11 @@ void main() {
   });
 
   Future<void> pumpScreen(WidgetTester tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: AnnouncementsScreen()),
-    );
+    tester.view.physicalSize = const Size(800, 2200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: AnnouncementsScreen()));
     await tester.pumpAndSettle();
   }
 
@@ -65,7 +67,7 @@ void main() {
     tester.semantics.tap(semanticTapByLabel('Announcements'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Food Pantry'), findsOneWidget);
+    expect(find.text('Childcare Services'), findsOneWidget);
     expect(find.widgetWithText(AppBar, 'Announcements'), findsOneWidget);
     semantics.dispose();
   });
@@ -88,15 +90,89 @@ void main() {
   testWidgets('shows a loading spinner, then resources from the API', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: AnnouncementsScreen()),
-    );
+    await tester.pumpWidget(const MaterialApp(home: AnnouncementsScreen()));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     await tester.pumpAndSettle();
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.text('Food Pantry'), findsOneWidget);
-    expect(find.text('Mental Health Services'), findsOneWidget);
+    expect(find.text('Childcare Services'), findsOneWidget);
+    expect(find.text('Transportation Services'), findsOneWidget);
+  });
+
+  testWidgets('orders announcements newest first', (tester) async {
+    await pumpScreen(tester);
+
+    expect(
+      tester.getTopLeft(find.text('Childcare Services')).dy,
+      lessThan(tester.getTopLeft(find.text('Transportation Services')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Transportation Services')).dy,
+      lessThan(tester.getTopLeft(find.text('Career Center')).dy),
+    );
+  });
+
+  testWidgets('trims long card text and keeps full text in details', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const longTitle =
+        'A very long announcement title that should stay inside its card';
+    const longCategory = 'A very long announcement category name';
+    const longDescription =
+        'This announcement description is deliberately long enough to need '
+        'several lines. It should be shortened on the card with an ellipsis '
+        'while the complete text remains available in the details dialog.';
+    api.resources
+      ..clear()
+      ..add({
+        'id': 99,
+        'title': longTitle,
+        'category': longCategory,
+        'description': longDescription,
+        'iconKey': 'food',
+        'link': null,
+      });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: Size(320, 568),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: AnnouncementsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final titleText = tester.widget<Text>(find.text(longTitle));
+    final categoryText = tester.widget<Text>(find.text(longCategory));
+    final descriptionText = tester.widget<Text>(find.text(longDescription));
+    expect(titleText.maxLines, 2);
+    expect(titleText.overflow, TextOverflow.ellipsis);
+    expect(categoryText.maxLines, 1);
+    expect(categoryText.overflow, TextOverflow.ellipsis);
+    expect(descriptionText.maxLines, 3);
+    expect(descriptionText.overflow, TextOverflow.ellipsis);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text(longTitle));
+    await tester.pumpAndSettle();
+
+    final detailCategories = tester
+        .widgetList<Text>(find.text(longCategory))
+        .toList();
+    final detailDescriptions = tester
+        .widgetList<Text>(find.text(longDescription))
+        .toList();
+    expect(detailCategories.any((text) => text.maxLines == null), isTrue);
+    expect(detailDescriptions.any((text) => text.maxLines == null), isTrue);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('lists resources and shows selected resource information', (
@@ -184,7 +260,9 @@ void main() {
     final semantics = tester.ensureSemantics();
     final searchField = find.byType(TextField);
     expect(
-      tester.getSemantics(find.bySemanticsLabel('Search resources').first).label,
+      tester
+          .getSemantics(find.bySemanticsLabel('Search resources').first)
+          .label,
       'Search resources',
     );
 
@@ -266,9 +344,11 @@ void main() {
       isNull,
     );
 
-    await tester.drag(find.byType(ListView), const Offset(0, -2000));
-    await tester.pumpAndSettle();
     expect(find.text('Book Exchange'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Book Exchange')).dy,
+      lessThan(tester.getTopLeft(find.text('Childcare Services')).dy),
+    );
   });
 
   testWidgets('a failed add keeps the form open with what the admin typed', (
@@ -451,7 +531,10 @@ void main() {
     await tester.tap(find.byTooltip('Add resource'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), 'Legal Aid');
-    await tester.enterText(find.byType(TextFormField).at(1), 'Free legal help.');
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'Free legal help.',
+    );
     await tester.enterText(find.byType(TextFormField).at(2), 'Legal');
     await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
     await tester.pumpAndSettle();
@@ -460,10 +543,12 @@ void main() {
     AuthService.isAdmin = false;
     await tester.pumpWidget(const SizedBox());
     await pumpScreen(tester);
-    await tester.drag(find.byType(ListView), const Offset(0, -2000));
-    await tester.pumpAndSettle();
 
     expect(find.text('Legal Aid'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Legal Aid')).dy,
+      lessThan(tester.getTopLeft(find.text('Childcare Services')).dy),
+    );
   });
 
   testWidgets('admin can edit a resource', (tester) async {
