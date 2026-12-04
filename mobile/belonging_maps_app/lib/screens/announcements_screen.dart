@@ -163,7 +163,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
         uploadImage: _service.uploadImage,
         onSave: (draft) async {
           final created = await _service.create(draft);
-          if (mounted) setState(() => _resources.add(created));
+          if (mounted) setState(() => _resources.insert(0, created));
         },
       ),
     );
@@ -255,7 +255,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              _CategoryLabel(category: resource.category),
+              _CategoryLabel(category: resource.category, maxLines: null),
               const SizedBox(height: 16),
               Text(
                 'Resource information',
@@ -353,7 +353,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
     final filteredResources = _resources.where((resource) {
       return resource.title.toLowerCase().contains(query) ||
           resource.description.toLowerCase().contains(query);
-    }).toList();
+    }).toList()..sort((left, right) => right.id.compareTo(left.id));
 
     return Column(
       children: [
@@ -515,6 +515,8 @@ class _ResourceCard extends StatelessWidget {
                           child: ExcludeSemantics(
                             child: Text(
                               resource.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: colors.primaryText,
                                 fontWeight: FontWeight.bold,
@@ -539,6 +541,8 @@ class _ResourceCard extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 resource.description,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: colors.secondaryText, height: 1.4),
               ),
               if (isAdmin) ...[
@@ -578,7 +582,11 @@ class _ResourceCard extends StatelessWidget {
 class _CategoryLabel extends StatelessWidget {
   final String category;
 
-  const _CategoryLabel({required this.category});
+  /// Limits the badge text on list cards. Null keeps the full category in the
+  /// expanded resource details.
+  final int? maxLines;
+
+  const _CategoryLabel({required this.category, this.maxLines = 1});
 
   @override
   Widget build(BuildContext context) {
@@ -592,6 +600,8 @@ class _CategoryLabel extends StatelessWidget {
       ),
       child: Text(
         category,
+        maxLines: maxLines,
+        overflow: maxLines == null ? null : TextOverflow.ellipsis,
         style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600),
       ),
     );

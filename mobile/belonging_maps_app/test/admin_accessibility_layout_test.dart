@@ -135,7 +135,7 @@ void main() {
     _EditScreenCase(
       name: 'Announcements',
       build: () => const AnnouncementsScreen(),
-      action: () => find.byTooltip('Edit Food Pantry'),
+      action: () => find.byTooltip('Edit Childcare Services'),
       dialogTitle: 'Edit Resource',
     ),
     _EditScreenCase(
@@ -180,7 +180,7 @@ void main() {
     _DetailsScreenCase(
       name: 'Announcements',
       build: () => const AnnouncementsScreen(),
-      semanticLabel: RegExp('^View information for Food Pantry'),
+      semanticLabel: RegExp('^View information for Childcare Services'),
       details: 'Resource information',
     ),
     _DetailsScreenCase(
@@ -248,7 +248,7 @@ void main() {
       ),
       _DeleteScreenCase(
         build: () => const AnnouncementsScreen(),
-        action: () => find.byTooltip('Delete Food Pantry'),
+        action: () => find.byTooltip('Delete Childcare Services'),
       ),
       _DeleteScreenCase(
         build: () => OrganizationResourcesScreen(
