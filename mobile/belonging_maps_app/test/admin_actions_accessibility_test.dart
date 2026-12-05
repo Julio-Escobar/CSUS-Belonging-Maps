@@ -35,13 +35,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.bySemanticsLabel(RegExp('View information for Food Pantry')),
+        find.bySemanticsLabel(RegExp('View information for Childcare Services')),
         findsOneWidget,
       );
-      expect(find.byTooltip('Edit Food Pantry'), findsOneWidget);
-      expect(find.byTooltip('Delete Food Pantry'), findsOneWidget);
+      expect(find.byTooltip('Edit Childcare Services'), findsOneWidget);
+      expect(find.byTooltip('Delete Childcare Services'), findsOneWidget);
       tester.semantics.tap(
-        semanticTapByLabel(RegExp('^View information for Food Pantry')),
+        semanticTapByLabel(RegExp('^View information for Childcare Services')),
       );
       await tester.pumpAndSettle();
       expect(find.text('Resource information'), findsOneWidget);
@@ -59,18 +59,18 @@ void main() {
       const MaterialApp(home: AnnouncementsScreen()),
     );
     await tester.pumpAndSettle();
-    tester.semantics.tap(semanticTapByTooltip('Edit Food Pantry'));
+    tester.semantics.tap(semanticTapByTooltip('Edit Childcare Services'));
     await tester.pumpAndSettle();
     expect(find.text('Edit Resource'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    tester.semantics.tap(semanticTapByTooltip('Delete Food Pantry'));
+    tester.semantics.tap(semanticTapByTooltip('Delete Childcare Services'));
     await tester.pumpAndSettle();
     expect(find.text('Delete Resource'), findsOneWidget);
     tester.semantics.tap(semanticTapByLabel('Delete'));
     await tester.pumpAndSettle();
-    expect(find.text('Food Pantry'), findsNothing);
+    expect(find.text('Childcare Services'), findsNothing);
 
     await tester.pumpWidget(
       MaterialApp(

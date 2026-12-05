@@ -476,7 +476,7 @@ class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
         if (isEditing) {
           _resources[index] = saved;
         } else {
-          _resources.add(saved);
+          _resources.insert(0, saved);
         }
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -570,13 +570,14 @@ class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
             _resources[i].hasVisibleLinks(today, includeExpired))
           i,
     ];
-    visibleIndexes.sort(
-      (left, right) => _resources[left].compareDisplayedOrder(
-        _resources[right],
-        today,
-        includeExpired,
-      ),
-    );
+    visibleIndexes.sort((left, right) {
+      final leftId = _resources[left].id;
+      final rightId = _resources[right].id;
+      if (leftId == null && rightId == null) return left.compareTo(right);
+      if (leftId == null) return 1;
+      if (rightId == null) return -1;
+      return rightId.compareTo(leftId);
+    });
     final resultLabel = visibleIndexes.length == 1
         ? '1 scholarship found'
         : '${visibleIndexes.length} scholarships found';
@@ -1276,21 +1277,6 @@ class _ScholarshipResource {
     return deadlines.isEmpty ? null : deadlines.first;
   }
 
-  int compareDisplayedOrder(
-    _ScholarshipResource other,
-    DateTime today,
-    bool includeExpired,
-  ) {
-    final deadline = nextVisibleDeadline(today, includeExpired);
-    final otherDeadline = other.nextVisibleDeadline(today, includeExpired);
-    if (deadline == null && otherDeadline == null) {
-      return title.compareTo(other.title);
-    }
-    if (deadline == null) return 1;
-    if (otherDeadline == null) return -1;
-    return deadline.compareTo(otherDeadline);
-  }
-
   Map<String, dynamic> toJson() => {
     'title': title,
     'description': description,
@@ -1379,6 +1365,8 @@ class _ResourceCard extends StatelessWidget {
                             children: [
                               Text(
                                 resource.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.titleMedium
                                     ?.copyWith(
                                       color: colors.primaryText,
@@ -1388,6 +1376,8 @@ class _ResourceCard extends StatelessWidget {
                               const SizedBox(height: 6),
                               Text(
                                 resource.description,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodyMedium
                                     ?.copyWith(
                                       color: colors.secondaryText,

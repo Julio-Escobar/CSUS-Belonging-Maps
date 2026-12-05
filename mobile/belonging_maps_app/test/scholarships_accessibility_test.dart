@@ -16,7 +16,7 @@ import 'helpers/semantics_finders.dart';
 http.Client _opportunitiesClient({int getStatus = 200}) {
   const resources = [
     {
-      'id': 1,
+      'id': 3,
       'title': 'SOMOS Scholarships',
       'category': 'SOMOS',
       'description':
@@ -36,7 +36,7 @@ http.Client _opportunitiesClient({int getStatus = 200}) {
       'links': [],
     },
     {
-      'id': 3,
+      'id': 1,
       'title': 'Ubuntu Scholarships',
       'category': 'Ubuntu',
       'description':
@@ -298,7 +298,7 @@ void main() {
     );
   });
 
-  testWidgets('hides expired links by default and orders visible deadlines', (
+  testWidgets('hides expired links by default and shows newest first', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(800, 1400));
@@ -385,15 +385,15 @@ void main() {
     expect(find.text('Expired opportunity'), findsNothing);
     expect(find.textContaining('Deadline:'), findsNWidgets(3));
     expect(
-      tester.getTopLeft(find.text('Current opportunity')).dy,
+      tester.getTopLeft(find.text('Later opportunity')).dy,
       lessThan(tester.getTopLeft(find.text('Soon opportunity')).dy),
     );
     expect(
       tester.getTopLeft(find.text('Soon opportunity')).dy,
-      lessThan(tester.getTopLeft(find.text('Later opportunity')).dy),
+      lessThan(tester.getTopLeft(find.text('Current opportunity')).dy),
     );
     expect(
-      tester.getTopLeft(find.text('Later opportunity')).dy,
+      tester.getTopLeft(find.text('Current opportunity')).dy,
       lessThan(tester.getTopLeft(find.text('No-deadline opportunity')).dy),
     );
 
@@ -451,5 +451,103 @@ void main() {
     await tester.tap(find.text('Update'));
     await tester.pumpAndSettle();
     expect(savedOpportunity!['links'][0]['deadline'], isNull);
+  });
+  testWidgets('adds a new scholarship at the top of the list', (tester) async {
+    final client = MockClient((request) async {
+      if (request.method == 'GET') {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 1,
+              'title': 'Older scholarship',
+              'description': 'This scholarship was added first.',
+              'category': 'SOMOS',
+              'iconKey': 'book',
+              'links': [],
+            },
+          ]),
+          200,
+        );
+      }
+
+      final body = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+      body['id'] = 2;
+      return http.Response(jsonEncode(body), 200);
+    });
+
+    await pumpOpportunities(tester, client: client);
+    await tester.tap(find.byTooltip('Add scholarship'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField).at(0),
+      'Newest scholarship',
+    );
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'This scholarship was just added.',
+    );
+    await tester.enterText(find.byType(TextFormField).at(2), 'SOMOS');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Newest scholarship'), findsOneWidget);
+    expect(find.text('Older scholarship'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Newest scholarship')).dy,
+      lessThan(tester.getTopLeft(find.text('Older scholarship')).dy),
+    );
+  });
+
+  testWidgets('trims long scholarship text and keeps full text in details', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const longTitle =
+        'A very long scholarship title that should stay inside its card';
+    const longDescription =
+        'This scholarship description is deliberately long enough to need '
+        'several lines. It should be shortened on the card with an ellipsis '
+        'while the complete text remains available in the details dialog.';
+    const longCategory = 'A very long scholarship category name';
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode([
+          {
+            'id': 1,
+            'title': longTitle,
+            'description': longDescription,
+            'category': longCategory,
+            'iconKey': 'book',
+            'links': [],
+          },
+        ]),
+        200,
+      );
+    });
+
+    await pumpOpportunities(tester, client: client, textScale: 2);
+    final titleText = tester.widget<Text>(find.text(longTitle));
+    final descriptionText = tester.widget<Text>(find.text(longDescription));
+    expect(titleText.maxLines, 2);
+    expect(titleText.overflow, TextOverflow.ellipsis);
+    expect(descriptionText.maxLines, 3);
+    expect(descriptionText.overflow, TextOverflow.ellipsis);
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(800, 1400);
+    await pumpOpportunities(tester, client: client, textScale: 2);
+    await tester.tap(find.text(longTitle));
+    await tester.pumpAndSettle();
+
+    final detailTitles = tester.widgetList<Text>(find.text(longTitle)).toList();
+    final detailDescriptions = tester
+        .widgetList<Text>(find.text(longDescription))
+        .toList();
+    expect(detailTitles.any((text) => text.maxLines == null), isTrue);
+    expect(detailDescriptions.any((text) => text.maxLines == null), isTrue);
+    expect(tester.takeException(), isNull);
   });
 }
