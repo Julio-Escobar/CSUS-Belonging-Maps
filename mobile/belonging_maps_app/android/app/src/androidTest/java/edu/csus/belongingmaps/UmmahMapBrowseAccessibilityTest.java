@@ -1,4 +1,4 @@
-package com.example.belonging_maps_app;
+package edu.csus.belongingmaps;
 
 import android.accessibilityservice.AccessibilityService;
 import android.app.Instrumentation;
