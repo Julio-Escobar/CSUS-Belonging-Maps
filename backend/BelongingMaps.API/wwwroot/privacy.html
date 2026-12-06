@@ -72,7 +72,7 @@
 <ul>
   <li>Places you mark as favorites</li>
   <li>Accessibility settings (color safe palette and high contrast mode)</li>
-  <li>For administrators only: that you are signed in as an administrator, your username, and a temporary lock after too many failed sign in attempts</li>
+  <li>For administrators only: that you are signed in as an administrator, your username, a sign in token from our server, and a temporary lock after too many failed sign in attempts</li>
 </ul>
 <p>This information stays on your device and is never sent to us. Deleting the app removes it. Signing out removes the saved administrator information.</p>
 
@@ -87,6 +87,7 @@
   <li>Account role</li>
   <li>During a password reset, a hashed reset code, an expiration time, and the number of attempts</li>
 </ul>
+<p>When an administrator signs in, our server gives the app a sign in token that lets it add, edit, and delete listings. The token expires after 30 days, and signing out deletes it from the device.</p>
 <p>When an administrator asks to reset a password, a 6 digit code is emailed to the team's administrator recovery mailbox using Microsoft Azure Communication Services. The code expires after 15 minutes and can only be used once.</p>
 
 <h3>5. Photos (administrators only)</h3>
