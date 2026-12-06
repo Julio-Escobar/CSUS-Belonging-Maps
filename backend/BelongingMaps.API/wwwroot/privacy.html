@@ -87,11 +87,11 @@
   <li>Account role</li>
   <li>During a password reset, a hashed reset code, an expiration time, and the number of attempts</li>
 </ul>
-<p>When an administrator signs in, our server gives the app a sign in token that lets it add, edit, and delete listings. The token expires after 30 days, and signing out deletes it from the device.</p>
-<p>When an administrator asks to reset a password, a 6 digit code is emailed to the team's administrator recovery mailbox using Microsoft Azure Communication Services. The code expires after 15 minutes and can only be used once.</p>
+<p>When an administrator signs in, our server gives the app a sign in token that lets it add, edit, and delete listings. The token expires after 30 days and stops working if the password is changed or reset. Signing out deletes it from the device.</p>
+<p>When an administrator asks to reset a password, a 6 digit code is emailed to the team's administrator recovery mailbox using Microsoft Azure Communication Services. The code expires after 15 minutes, can only be used once, and stops working after 5 wrong tries.</p>
 
 <h3>5. Photos (administrators only)</h3>
-<p>The app only shows photo tools to signed in administrators. An administrator can add a photo to an organization or community resource listing by taking a picture with the camera or choosing one from the photo library. The app only opens the camera or photo library when the administrator chooses to. Regular users are never asked for camera or photo access.</p>
+<p>The app only shows photo tools to signed in administrators. An administrator can add a photo to an announcement, organization, or community resource listing by taking a picture with the camera or choosing one from the photo library. The app only opens the camera or photo library when the administrator chooses to. Regular users are never asked for camera or photo access.</p>
 <p>The selected photo is resized on the device, uploaded to our server, and shown publicly in the app with that listing. Photos are not linked to any user account. A photo file may contain information the camera saved with it, such as the date it was taken, so administrators should only upload photos meant to be public.</p>
 
 <h3>6. Content posted by administrators</h3>
@@ -128,8 +128,8 @@
 <ul>
   <li>Information saved on your device stays until you sign out, clear the app's data, or delete the app.</li>
   <li>Server request logs are deleted automatically after 3 days.</li>
-  <li>Administrator account information stays until the account is removed. A reset code is erased once it is used, and is replaced if a new code is requested.</li>
-  <li>A listing's photo is deleted when the listing is deleted or the photo is replaced.</li>
+  <li>Administrator account information stays until the account is removed. A reset code is stored only as a hash until it is used or replaced by a new code, and it cannot be used after it expires.</li>
+  <li>A listing's photo is deleted when the listing is deleted or the photo is replaced. If saving a new listing fails after its photo was uploaded, that photo can stay on our server until we remove it.</li>
 </ul>
 <p>To ask us to delete information, or to remove an administrator account, email us at the address below. We will respond within 30 days.</p>
 
