@@ -18,6 +18,12 @@ public class AdminTokens
     public const string RoleClaim = "role";
     public const string NameClaim = "name";
 
+    /// <summary>
+    /// Short fingerprint of the password hash. Changing or resetting the
+    /// password changes it, so tokens issued before that stop working.
+    /// </summary>
+    public const string PasswordVersionClaim = "pwv";
+
     /// <summary>How long a login lasts before the admin has to log in again.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(30);
 
@@ -64,6 +70,12 @@ public class AdminTokens
         NameClaimType = NameClaim,
     };
 
+    public static string PasswordVersion(string passwordHash)
+    {
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(passwordHash ?? ""));
+        return Convert.ToHexString(digest, 0, 8);
+    }
+
     public string Create(User user)
     {
         var descriptor = new SecurityTokenDescriptor
@@ -75,6 +87,7 @@ public class AdminTokens
             {
                 new Claim(NameClaim, user.Username),
                 new Claim(RoleClaim, user.Role),
+                new Claim(PasswordVersionClaim, PasswordVersion(user.PasswordHash)),
             }),
             SigningCredentials = new SigningCredentials(SigningKey, SecurityAlgorithms.HmacSha256),
         };

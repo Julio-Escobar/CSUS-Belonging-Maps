@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Models;
 using BelongingMaps.API.Services;
@@ -7,6 +8,8 @@ using System.Security.Cryptography;
 
 [ApiController]
 [Route("api/[controller]")]
+// Limits how fast one IP can try passwords or reset codes (see Program.cs).
+[EnableRateLimiting(AuthController.RateLimitPolicy)]
 public class AuthController : ControllerBase
 {
     private readonly AppDbContext _context;
@@ -23,6 +26,13 @@ public class AuthController : ControllerBase
         _logger = logger;
         _tokens = tokens;
     }
+
+    public const string RateLimitPolicy = "auth";
+
+    // Compared against when the username doesn't exist, so a wrong username
+    // takes as long as a wrong password and timing doesn't reveal which
+    // usernames are real.
+    private static readonly string DummyHash = BCrypt.Net.BCrypt.HashPassword("not-a-real-password");
 
     public static readonly TimeSpan ResetCodeLifetime = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan ResetCodeResendWait = TimeSpan.FromMinutes(1);
@@ -41,7 +51,8 @@ public class AuthController : ControllerBase
         var user = _context.Users
             .FirstOrDefault(u => u.Username == request.Username);
 
-        if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+        var passwordOk = BCrypt.Net.BCrypt.Verify(request.Password ?? "", user?.PasswordHash ?? DummyHash);
+        if (user == null || !passwordOk)
             return Unauthorized();
 
         return Ok(new
@@ -68,7 +79,8 @@ public class AuthController : ControllerBase
         var user = _context.Users
             .FirstOrDefault(u => u.Username == request.Username);
 
-        if (user == null || !BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash))
+        var passwordOk = BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user?.PasswordHash ?? DummyHash);
+        if (user == null || !passwordOk)
             return Unauthorized(new { message = "Current username or password is incorrect." });
 
         if (user.Role != "Admin")
@@ -110,10 +122,19 @@ public class AuthController : ControllerBase
             user.ResetCodeExpiresAt.Value - ResetCodeLifetime + ResetCodeResendWait > now)
             return Ok(new { message = ForgotPasswordReply });
 
+        // Wrong guesses carry over to a new code while the last one is still
+        // live, so asking for a fresh code every minute doesn't give more
+        // guesses. Once 5 are used up, no new code until the last one expires.
+        // That caps guessing at 5 per 15 minutes.
+        var lastCodeStillLive = user.ResetCodeExpiresAt.HasValue && user.ResetCodeExpiresAt.Value > now;
+        if (lastCodeStillLive && user.ResetCodeAttempts >= MaxResetAttempts)
+            return Ok(new { message = ForgotPasswordReply });
+
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         user.ResetCodeHash = BCrypt.Net.BCrypt.HashPassword(code);
         user.ResetCodeExpiresAt = now + ResetCodeLifetime;
-        user.ResetCodeAttempts = 0;
+        if (!lastCodeStillLive)
+            user.ResetCodeAttempts = 0;
         _context.SaveChanges();
 
         try
@@ -146,7 +167,11 @@ public class AuthController : ControllerBase
         if (user == null || user.Role != "Admin" || user.ResetCodeHash == null ||
             user.ResetCodeExpiresAt == null || user.ResetCodeExpiresAt < DateTime.UtcNow ||
             user.ResetCodeAttempts >= MaxResetAttempts)
+        {
+            // Run bcrypt anyway so a missing user isn't faster than a real one.
+            BCrypt.Net.BCrypt.Verify(request.Code ?? "", DummyHash);
             return invalid;
+        }
 
         if (string.IsNullOrWhiteSpace(request.Code) ||
             !BCrypt.Net.BCrypt.Verify(request.Code.Trim(), user.ResetCodeHash))

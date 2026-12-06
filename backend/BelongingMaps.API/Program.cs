@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Services;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.OpenApi;
 
@@ -31,7 +32,42 @@ builder.Services
     {
         options.MapInboundClaims = false;
         options.TokenValidationParameters = adminTokens.ValidationParameters();
+        options.Events = new JwtBearerEvents
+        {
+            // Reject tokens issued before the password was changed or reset,
+            // and tokens for accounts that no longer exist.
+            OnTokenValidated = context =>
+            {
+                var name = context.Principal?.FindFirst(AdminTokens.NameClaim)?.Value;
+                var version = context.Principal?.FindFirst(AdminTokens.PasswordVersionClaim)?.Value;
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var user = db.Users.FirstOrDefault(u => u.Username == name);
+                if (user == null || version != AdminTokens.PasswordVersion(user.PasswordHash))
+                    context.Fail("Login is no longer valid.");
+                return Task.CompletedTask;
+            },
+        };
     });
+
+// Login, change password and reset are limited per IP so nobody can guess
+// passwords quickly or use up the free plan's CPU with bcrypt calls.
+var authPermitPerMinute = builder.Configuration.GetValue("RateLimit:AuthPerMinute", 10);
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(AuthController.RateLimitPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = authPermitPerMinute,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+});
+
+// Don't advertise the server software in every response.
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 builder.Services.AddAuthorization();
 
 builder.Services.AddControllers();
@@ -82,6 +118,7 @@ using (var scope = app.Services.CreateScope())
 if (adminTokens.UsingRandomKey)
     app.Logger.LogWarning("Jwt:Key is not set. Using a random key, so admin logins end when the server restarts.");
 
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

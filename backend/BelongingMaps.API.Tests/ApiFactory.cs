@@ -28,6 +28,10 @@ public class ApiFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Testing");
 
+        // Tests log in far more than 10 times a minute from one address.
+        // RateLimitTests turns the limit back down to check it.
+        builder.UseSetting("RateLimit:AuthPerMinute", "100000");
+
         builder.ConfigureTestServices(services =>
         {
             // Drop the SQL Server registration from Program.cs.
@@ -59,11 +63,30 @@ public class ApiFactory : WebApplicationFactory<Program>
         return client;
     }
 
-    /// <summary>A valid token for a user with the given role.</summary>
+    /// <summary>
+    /// A valid token for a user with the given role. Tokens are checked
+    /// against the user's current password, so the user is saved first.
+    /// </summary>
     public string CreateToken(string role)
     {
-        var tokens = Services.GetRequiredService<AdminTokens>();
-        return tokens.Create(new User { Username = $"test-{role}", PasswordHash = "", Role = role });
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.EnsureCreated();
+        var username = role == "Admin" ? AdminUsername : $"test-{role}";
+        var user = db.Users.FirstOrDefault(u => u.Username == username);
+        if (user == null)
+        {
+            user = new User
+            {
+                Username = username,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword("test-password"),
+                Role = role,
+            };
+            db.Users.Add(user);
+            db.SaveChanges();
+        }
+
+        return scope.ServiceProvider.GetRequiredService<AdminTokens>().Create(user);
     }
 
     public string CreateAdminToken() => CreateToken("Admin");
