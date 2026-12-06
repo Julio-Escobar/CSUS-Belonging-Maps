@@ -6,7 +6,6 @@ import 'package:belonging_maps_app/screens/announcements_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:arcgis_maps/arcgis_maps.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'services/accessibility_settings.dart';
 import 'services/accessibility_theme.dart';
 import 'services/auth_service.dart';
@@ -16,11 +15,13 @@ import 'screens/favorites_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load();
 
-  final apiKey = dotenv.env['ARCGIS_API_KEY'] ?? '';
-  ArcGISEnvironment.apiKey = apiKey;
-
+  ArcGISEnvironment.apiKey = const String.fromEnvironment('ARCGIS_API_KEY');
+  const license = String.fromEnvironment('ARC_GIS_LICENSE');
+  if (license.isNotEmpty) {
+    final result = ArcGISEnvironment.setLicenseUsingKey(license);
+    debugPrint('ArcGIS license status: ${result.licenseStatus}');
+  }
   final accessibilitySettings = await AccessibilitySettingsController.load();
 
   // Restore a saved admin login so the admin controls show right away (P1-216).

@@ -37,7 +37,6 @@ dependencies:
   url_launcher: ^6.2.0
   font_awesome_flutter: ^10.6.0
   arcgis_maps: ^200.8.0+4672
-  flutter_dotenv: ^6.0.0
   webview_flutter: ^4.10.0
 
   # 🔥 ADDED THIS (do not remove)
@@ -128,7 +127,6 @@ flutter:
     - assets/ummah_campus_map_assets/
     # Icons drawn for the Ubuntu campus center markers (one per center).
     - assets/ubuntu_campus_map_assets/
-    - .env
     # Community map icons. Flutter only bundles files located directly in a
     # listed directory, so each icon subdirectory needs its own entry.
     # The `.svg` sources are rasterized to `.png` (see tool/svg_to_png.mjs)

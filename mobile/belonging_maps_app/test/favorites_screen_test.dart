@@ -3,7 +3,7 @@ import 'package:belonging_maps_app/screens/scholarships_screen.dart';
 import 'package:belonging_maps_app/services/favorites_store.dart';
 import 'package:belonging_maps_app/widgets/location_info_card.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:belonging_maps_app/services/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -138,7 +138,7 @@ void main() {
   testWidgets('opportunity can be favorited and reopened from Favorites', (
     tester,
   ) async {
-    dotenv.loadFromString(envString: 'API_BASE_URL=http://example.test');
+    AuthService.baseUrlOverride = 'http://example.test';
     final client = MockClient((request) async {
       return http.Response(
         '[{"id":7,"title":"Student Opportunity","category":"SOMOS",'

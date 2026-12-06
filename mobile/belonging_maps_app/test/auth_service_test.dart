@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:belonging_maps_app/services/auth_service.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -13,10 +12,13 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     AuthService.isAdmin = false;
-    dotenv.loadFromString(envString: 'API_BASE_URL=http://localhost:5162');
+    AuthService.baseUrlOverride = 'http://localhost:5162';
   });
 
-  tearDown(() => AuthService.isAdmin = false);
+  tearDown(() {
+    AuthService.isAdmin = false;
+    AuthService.baseUrlOverride = null;
+  });
 
   group('saveLogin / loadLogin / logout (P1-216, P1-217)', () {
     test('saveLogin persists the admin flag and loadLogin restores it',
@@ -57,14 +59,14 @@ void main() {
 
   group('login (P1-214, P1-215)', () {
     test('returns missingBaseUrl when API_BASE_URL is not set', () async {
-      dotenv.loadFromString(envString: '', isOptional: true);
+      AuthService.baseUrlOverride = null;
       final result = await AuthService.login('admin', 'pw');
       expect(result, LoginResult.missingBaseUrl);
     });
 
     test('posts to <API_BASE_URL>/api/auth/login and saves an admin login',
         () async {
-      dotenv.loadFromString(envString: 'API_BASE_URL=http://example.test:5162/');
+      AuthService.baseUrlOverride = 'http://example.test:5162/';
       Uri? calledUrl;
       final client = MockClient((request) async {
         calledUrl = request.url;

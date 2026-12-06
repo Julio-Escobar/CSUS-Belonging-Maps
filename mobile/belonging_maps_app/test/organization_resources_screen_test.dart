@@ -5,7 +5,7 @@ import 'package:belonging_maps_app/services/accessibility_settings.dart';
 import 'package:belonging_maps_app/services/accessibility_theme.dart';
 import 'package:belonging_maps_app/services/auth_service.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:belonging_maps_app/services/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -15,7 +15,7 @@ Future<void> _pumpOrganizationResources(
   WidgetTester tester, {
   required http.Client client,
 }) async {
-  dotenv.loadFromString(envString: 'API_BASE_URL=http://example.test:5162');
+  AuthService.baseUrlOverride = 'http://example.test:5162';
   SharedPreferences.setMockInitialValues({});
   final preferences = await SharedPreferences.getInstance();
   final controller = AccessibilitySettingsController(preferences);

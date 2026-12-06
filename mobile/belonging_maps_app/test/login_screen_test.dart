@@ -6,7 +6,7 @@ import 'package:belonging_maps_app/services/accessibility_theme.dart';
 import 'package:belonging_maps_app/screens/welcome_screen.dart';
 import 'package:belonging_maps_app/services/auth_service.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:belonging_maps_app/services/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -39,7 +39,7 @@ Future<void> _submit(WidgetTester tester) async {
 void main() {
   setUp(() {
     AuthService.isAdmin = false;
-    dotenv.loadFromString(envString: 'API_BASE_URL=http://localhost:5162');
+    AuthService.baseUrlOverride = 'http://localhost:5162';
   });
 
   tearDown(() => AuthService.isAdmin = false);
@@ -87,7 +87,7 @@ void main() {
   testWidgets('tells the dev when API_BASE_URL is missing (P1-214)', (
     tester,
   ) async {
-    dotenv.loadFromString(envString: '', isOptional: true);
+    AuthService.baseUrlOverride = null;
     final client = MockClient((_) async => http.Response('', 200));
     await _pumpLogin(tester, client);
 

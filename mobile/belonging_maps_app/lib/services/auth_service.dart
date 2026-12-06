@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -71,6 +70,9 @@ enum ResetPasswordResult {
 class AuthService {
   static bool isAdmin = false;
 
+  /// Overrides compile-time configuration in widget and service tests.
+  static String? baseUrlOverride;
+
   /// Username of the logged-in admin, kept so they can change their password
   /// later (P1-331). Null when nobody is logged in.
   static String? username;
@@ -87,11 +89,11 @@ class AuthService {
   /// How long we wait for the backend before giving up (P1-215).
   static const Duration loginTimeout = Duration(seconds: 10);
 
-  /// Base URL of the backend, read from .env (P1-214). Null when not set.
+  /// Base URL of the backend, read from --dart-define (P1-214).
   static String? get baseUrl {
-    if (!dotenv.isInitialized) return null;
-    final value = dotenv.env['API_BASE_URL']?.trim();
-    if (value == null || value.isEmpty) return null;
+    final value = baseUrlOverride ??
+        const String.fromEnvironment('API_BASE_URL').trim();
+    if (value.isEmpty) return null;
     // Strip a trailing slash so we can safely append paths.
     return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
   }
