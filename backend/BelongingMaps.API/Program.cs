@@ -51,6 +51,11 @@ using (var scope = app.Services.CreateScope())
 
 app.MapControllers();
 
+// Public privacy policy page for the App Store and Google Play listings
+// (P1-259). The app's About Us screen links here too.
+app.MapGet("/privacy", () => Results.File("privacy.html", "text/html; charset=utf-8"))
+    .ExcludeFromDescription();
+
 app.Run();
 
 // Lets the test project start the API with WebApplicationFactory.

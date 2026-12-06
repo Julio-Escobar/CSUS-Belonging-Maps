@@ -52,6 +52,11 @@ class AppStrings {
 
   /// The Handshake job board for Sacramento State students. The navigation
   /// drawer opens this page outside the app instead of duplicating it.
+  /// Public privacy policy, served by the hosted backend (P1-259). The App
+  /// Store and Google Play listings use this same URL.
+  static const String privacyPolicyUrl =
+      'https://belongingmaps-api.azurewebsites.net/privacy';
+
   static const String jobOpportunitiesUrl =
       'https://app.joinhandshake.com/stu/schools/960';
 
