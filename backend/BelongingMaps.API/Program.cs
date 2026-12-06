@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -17,12 +19,40 @@ if (!string.IsNullOrWhiteSpace(acsEndpoint) && !string.IsNullOrWhiteSpace(emailS
 else
     builder.Services.AddSingleton<IEmailSender, NoOpEmailSender>();
 
+// Admin login tokens (P1-222). Add, edit, delete and image upload endpoints
+// need a token from POST /api/auth/login with the Admin role. Jwt:Key is an
+// app setting on Azure; without it a random key is used (fine for local dev,
+// but logins stop working after a restart).
+var adminTokens = new AdminTokens(builder.Configuration["Jwt:Key"]);
+builder.Services.AddSingleton(adminTokens);
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = adminTokens.ValidationParameters();
+    });
+builder.Services.AddAuthorization();
+
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
     options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFile));
+
+    // Adds the Authorize button so admin endpoints can be tried in Swagger.
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Description = "Paste the token from POST /api/auth/login.",
+    });
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = new List<string>(),
+    });
 });
 
 var app = builder.Build();
@@ -48,6 +78,12 @@ using (var scope = app.Services.CreateScope())
         app.Logger.LogWarning(ex, "Migration/admin seeding skipped: database unavailable.");
     }
 }
+
+if (adminTokens.UsingRandomKey)
+    app.Logger.LogWarning("Jwt:Key is not set. Using a random key, so admin logins end when the server restarts.");
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllers();
 

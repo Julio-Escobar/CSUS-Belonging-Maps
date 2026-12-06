@@ -1,5 +1,7 @@
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Models;
+using BelongingMaps.API.Services;
+using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -41,7 +43,30 @@ public class ApiFactory : WebApplicationFactory<Program>
     {
         base.ConfigureClient(client);
         SeedDatabase();
+
+        // Clients from CreateClient act as the logged in test admin, so the
+        // add, edit and delete tests pass the [Authorize] check (P1-222).
+        // Use CreateAnonymousClient to test requests without a login.
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateAdminToken());
     }
+
+    /// <summary>A client with no login token, like the app before logging in.</summary>
+    public HttpClient CreateAnonymousClient()
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = null;
+        return client;
+    }
+
+    /// <summary>A valid token for a user with the given role.</summary>
+    public string CreateToken(string role)
+    {
+        var tokens = Services.GetRequiredService<AdminTokens>();
+        return tokens.Create(new User { Username = $"test-{role}", PasswordHash = "", Role = role });
+    }
+
+    public string CreateAdminToken() => CreateToken("Admin");
 
     private void SeedDatabase()
     {

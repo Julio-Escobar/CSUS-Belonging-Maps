@@ -13,13 +13,15 @@ public class AuthController : ControllerBase
     private readonly IEmailSender _email;
     private readonly IConfiguration _config;
     private readonly ILogger<AuthController> _logger;
+    private readonly AdminTokens _tokens;
 
-    public AuthController(AppDbContext context, IEmailSender email, IConfiguration config, ILogger<AuthController> logger)
+    public AuthController(AppDbContext context, IEmailSender email, IConfiguration config, ILogger<AuthController> logger, AdminTokens tokens)
     {
         _context = context;
         _email = email;
         _config = config;
         _logger = logger;
+        _tokens = tokens;
     }
 
     public static readonly TimeSpan ResetCodeLifetime = TimeSpan.FromMinutes(15);
@@ -28,7 +30,11 @@ public class AuthController : ControllerBase
     private const string ForgotPasswordReply =
         "If that admin account exists, a recovery code was sent to the admin recovery email.";
 
-    /// <summary>Validates credentials and returns the user's role.</summary>
+    /// <summary>
+    /// Validates credentials and returns the user's role plus a login token.
+    /// The app sends the token as "Authorization: Bearer ..." on add, edit,
+    /// delete and image upload requests (P1-222).
+    /// </summary>
     [HttpPost("login")]
     public IActionResult Login([FromBody] LoginRequest request)
     {
@@ -38,15 +44,20 @@ public class AuthController : ControllerBase
         if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
             return Unauthorized();
 
-        return Ok(new { role = user.Role });
+        return Ok(new
+        {
+            role = user.Role,
+            token = _tokens.Create(user),
+            expiresAt = DateTime.UtcNow + AdminTokens.Lifetime,
+        });
     }
 
     public const int MinPasswordLength = 8;
 
-    // P1-330: an admin changes their own password. The app has no tokens yet,
-    // so the current password is what proves who is asking. Unknown user and
-    // wrong password return the same 401 so the response doesn't leak which
-    // usernames exist. Passwords are never logged or sent back.
+    // P1-330: an admin changes their own password. The current password is
+    // what proves who is asking, so this one doesn't need a login token.
+    // Unknown user and wrong password return the same 401 so the response
+    // doesn't leak which usernames exist. Passwords are never logged or sent back.
     [HttpPost("change-password")]
     public IActionResult ChangePassword([FromBody] ChangePasswordRequest request)
     {

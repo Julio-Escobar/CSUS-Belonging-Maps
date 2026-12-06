@@ -47,7 +47,11 @@ Future<void> _pumpSurveys(WidgetTester tester, {http.Client? client}) async {
   await tester.pumpAndSettle();
 }
 
-http.Client _surveysClient({int getStatus = 200}) {
+http.Client _surveysClient({
+  int getStatus = 200,
+  int deleteStatus = 200,
+  void Function(http.Request request)? onRequest,
+}) {
   const surveys = [
     {
       'id': 1,
@@ -65,10 +69,11 @@ http.Client _surveysClient({int getStatus = 200}) {
   ];
 
   return MockClient((request) async {
+    onRequest?.call(request);
     if (request.method == 'GET') {
       return http.Response(jsonEncode(surveys), getStatus);
     }
-    if (request.method == 'DELETE') return http.Response('', 200);
+    if (request.method == 'DELETE') return http.Response('', deleteStatus);
 
     final body = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
     body['id'] = request.method == 'POST'
@@ -91,6 +96,7 @@ void main() {
   tearDown(() {
     UrlLauncherPlatform.instance = originalLauncher;
     AuthService.isAdmin = false;
+    AuthService.token = null;
   });
 
   testWidgets('empty survey API shows and opens all nine sponsor links', (
@@ -316,5 +322,52 @@ void main() {
       find.text('Could not load surveys. Please try again.'),
       findsOneWidget,
     );
+  });
+
+  // P1-222: admin requests carry the login token.
+  testWidgets('delete sends the admin login token', (tester) async {
+    final semantics = tester.ensureSemantics();
+    AuthService.isAdmin = true;
+    AuthService.token = 'test-token';
+    String? deleteAuth;
+    final client = _surveysClient(
+      onRequest: (request) {
+        if (request.method == 'DELETE') {
+          deleteAuth = request.headers['Authorization'];
+        }
+      },
+    );
+    await _pumpSurveys(tester, client: client);
+
+    tester.semantics.tap(semanticTapByTooltip('Delete Feedback Survey'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(deleteAuth, 'Bearer test-token');
+    semantics.dispose();
+  });
+
+  testWidgets('a rejected login logs out and keeps the survey', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    AuthService.isAdmin = true;
+    AuthService.token = 'expired-token';
+    await _pumpSurveys(tester, client: _surveysClient(deleteStatus: 401));
+
+    tester.semantics.tap(semanticTapByTooltip('Delete Feedback Survey'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(AuthService.loginExpiredMessage), findsOneWidget);
+    expect(AuthService.isAdmin, isFalse);
+    expect(AuthService.token, isNull);
+    expect(
+      find.widgetWithText(ElevatedButton, 'Feedback Survey'),
+      findsOneWidget,
+    );
+    semantics.dispose();
   });
 }
