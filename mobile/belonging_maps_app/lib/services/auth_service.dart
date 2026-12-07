@@ -132,7 +132,7 @@ class AuthService {
   /// http://10.0.2.2 from .env.example) and use [productionBaseUrl].
   /// Debug builds return null when nothing is set.
   static String? get baseUrl => resolveBaseUrl(
-    defined: const String.fromEnvironment('API_BASE_URL'),
+    defined: baseUrlOverride ?? const String.fromEnvironment('API_BASE_URL'),
     fromEnv: dotenv.isInitialized ? dotenv.env['API_BASE_URL'] : null,
     isRelease: kReleaseMode,
   );

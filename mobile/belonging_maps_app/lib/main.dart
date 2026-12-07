@@ -5,6 +5,7 @@ import 'package:belonging_maps_app/screens/community_maps_directory.dart';
 import 'package:belonging_maps_app/screens/announcements_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:arcgis_maps/arcgis_maps.dart';
 import 'services/accessibility_settings.dart';
 import 'services/accessibility_theme.dart';

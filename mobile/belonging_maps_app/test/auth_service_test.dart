@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:belonging_maps_app/services/auth_service.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -77,6 +78,7 @@ void main() {
   group('login (P1-214, P1-215)', () {
     test('returns missingBaseUrl when API_BASE_URL is not set', () async {
       AuthService.baseUrlOverride = null;
+      dotenv.env['API_BASE_URL'] = '';
       final result = await AuthService.login('admin', 'pw');
       expect(result, LoginResult.missingBaseUrl);
     });
