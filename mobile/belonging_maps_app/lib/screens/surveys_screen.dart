@@ -126,19 +126,47 @@ class _SurveysScreenState extends State<SurveysScreen> {
     return Uri.parse('$baseUrl$path');
   }
 
+  // If the server is down or still waking up, keep showing the built in
+  // survey links instead of a blank page, and offer a retry.
   void _finishLoadingWithError(String message) {
     if (!mounted) return;
     setState(() {
-      _surveys = [];
+      _surveys = List.of(_defaultSurveys);
       _isLoading = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            action: SnackBarAction(label: 'Retry', onPressed: _retryLoad),
+          ),
+        );
       }
     });
+  }
+
+  void _retryLoad() {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+    _loadSurveys();
+  }
+
+  Future<void> _emailTeam() async {
+    final uri = Uri(scheme: 'mailto', path: AppStrings.contactEmail);
+    var launched = false;
+    try {
+      launched = await launchUrl(uri);
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No email app found. Email us at ${AppStrings.contactEmail}'),
+        ),
+      );
+    }
   }
 
   void _showRequestError(String message) {
@@ -318,9 +346,12 @@ class _SurveysScreenState extends State<SurveysScreen> {
             ? Center(child: CircularProgressIndicator(color: colors.primary))
             : ListView.separated(
                 padding: const EdgeInsets.all(16),
-                itemCount: _surveys.length,
+                // The contact card comes first, then the surveys.
+                itemCount: _surveys.length + 1,
                 separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
+                itemBuilder: (context, itemIndex) {
+                  if (itemIndex == 0) return _ContactCard(onEmail: _emailTeam);
+                  final index = itemIndex - 1;
                   final survey = _surveys[index];
                   return _SurveyCard(
                     survey: survey,
@@ -367,6 +398,66 @@ class Survey {
     'description': description,
     'link': url,
   };
+}
+
+/// Gives people a direct way to reach the team. Both app stores want an easy
+/// way to contact the developer from inside the app (Apple App Review 1.5).
+class _ContactCard extends StatelessWidget {
+  final VoidCallback onEmail;
+
+  const _ContactCard({required this.onEmail});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AccessibilityColors.of(context);
+
+    return Card(
+      key: const Key('contactUsCard'),
+      color: colors.cardBackground,
+      elevation: 2,
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Contact the Belonging Maps team',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: colors.primaryText,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Questions, feedback, or something wrong in the app? Email us, '
+              'or use one of the surveys below.',
+              style: TextStyle(color: colors.secondaryText, height: 1.4),
+            ),
+            const SizedBox(height: 8),
+            SelectableText(
+              AppStrings.contactEmail,
+              style: TextStyle(color: colors.primaryText),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const Key('contactUsEmailButton'),
+              onPressed: onEmail,
+              icon: Icon(Icons.email_outlined, color: colors.primary),
+              label: Text(
+                'Email us',
+                style: TextStyle(
+                  color: colors.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _SurveyCard extends StatelessWidget {

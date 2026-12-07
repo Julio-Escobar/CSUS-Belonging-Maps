@@ -174,6 +174,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Add Survey'), findsNothing);
+    // New surveys go to the end of the list, below the contact card.
+    await tester.scrollUntilVisible(
+      find.widgetWithText(ElevatedButton, 'Campus Climate Survey'),
+      200,
+      // .first is the list itself; the selectable email text has its own.
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(
       find.widgetWithText(ElevatedButton, 'Campus Climate Survey'),
       findsOneWidget,
@@ -369,5 +381,23 @@ void main() {
       findsOneWidget,
     );
     semantics.dispose();
+  });
+
+  // Store review: a sleeping server shouldn't leave a blank page.
+  testWidgets('keeps the built in surveys and offers a retry when loading fails', (
+    tester,
+  ) async {
+    await _pumpSurveys(tester, client: _surveysClient(getStatus: 500));
+
+    expect(find.widgetWithText(SnackBarAction, 'Retry'), findsOneWidget);
+    expect(find.byType(ElevatedButton), findsWidgets);
+  });
+
+  testWidgets('shows a way to email the team', (tester) async {
+    await _pumpSurveys(tester);
+
+    expect(find.byKey(const Key('contactUsCard')), findsOneWidget);
+    expect(find.text(AppStrings.contactEmail), findsOneWidget);
+    expect(find.byKey(const Key('contactUsEmailButton')), findsOneWidget);
   });
 }
