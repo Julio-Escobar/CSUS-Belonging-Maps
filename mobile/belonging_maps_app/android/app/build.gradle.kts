@@ -40,6 +40,18 @@ android {
     }
 }
 
+// ArcGIS Maps SDK 200.8 only ships 64-bit native libraries (arm64-v8a and
+// x86_64), so a 32-bit phone could install the app and then crash at launch.
+// Flutter adds armeabi-v7a to every build type when its plugin loads; this
+// runs after that and replaces it, so Google Play only offers the app to
+// 64-bit devices.
+android.buildTypes.configureEach {
+    ndk {
+        abiFilters.clear()
+        abiFilters += listOf("arm64-v8a", "x86_64")
+    }
+}
+
 flutter {
     source = "../.."
 }

@@ -117,4 +117,54 @@ void main() {
       expect(result, LoginResult.serverUnreachable);
     });
   });
+
+  // Store builds must never point at a dev machine.
+  group('resolveBaseUrl', () {
+    test('release builds ignore http and use the hosted API', () {
+      expect(
+        AuthService.resolveBaseUrl(
+          defined: '',
+          fromEnv: 'http://10.0.2.2:5162',
+          isRelease: true,
+        ),
+        AuthService.productionBaseUrl,
+      );
+    });
+
+    test('release builds use the hosted API when nothing is set', () {
+      expect(
+        AuthService.resolveBaseUrl(defined: '', fromEnv: null, isRelease: true),
+        AuthService.productionBaseUrl,
+      );
+    });
+
+    test('a dart-define beats .env and drops the trailing slash', () {
+      expect(
+        AuthService.resolveBaseUrl(
+          defined: 'https://staging.example.test/',
+          fromEnv: 'http://10.0.2.2:5162',
+          isRelease: true,
+        ),
+        'https://staging.example.test',
+      );
+    });
+
+    test('debug builds keep the .env value, even http', () {
+      expect(
+        AuthService.resolveBaseUrl(
+          defined: '',
+          fromEnv: 'http://10.0.2.2:5162',
+          isRelease: false,
+        ),
+        'http://10.0.2.2:5162',
+      );
+    });
+
+    test('debug builds with nothing set return null', () {
+      expect(
+        AuthService.resolveBaseUrl(defined: '', fromEnv: '', isRelease: false),
+        isNull,
+      );
+    });
+  });
 }

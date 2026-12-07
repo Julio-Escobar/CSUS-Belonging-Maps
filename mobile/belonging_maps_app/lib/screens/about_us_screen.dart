@@ -136,7 +136,7 @@ class AboutUsScreen extends StatelessWidget {
             const SizedBox(height: 8),
             Center(
               child: Text(
-                '© 2025 CSUS Belonging Maps. All rights reserved.',
+                '© 2026 CSUS Belonging Maps. All rights reserved.',
                 style: TextStyle(fontSize: 12, color: colors.secondaryText),
                 textAlign: TextAlign.center,
               ),
