@@ -182,4 +182,55 @@ public class AccountRecoveryTests : IDisposable
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    // Moves the current code's clock forward, like time passing.
+    private void AgeCurrentCode(TimeSpan by)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = db.Users.Single(u => u.Username == ApiFactory.AdminUsername);
+        user.ResetCodeExpiresAt = user.ResetCodeExpiresAt!.Value - by;
+        db.SaveChanges();
+    }
+
+    private int Attempts()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return db.Users.Single(u => u.Username == ApiFactory.AdminUsername).ResetCodeAttempts;
+    }
+
+    [Fact]
+    public async Task NewCode_KeepsWrongGuessesFromTheLastCode()
+    {
+        await Forgot(ApiFactory.AdminUsername);
+        for (var i = 0; i < 3; i++)
+            await Reset(ApiFactory.AdminUsername, "999999x", NewPassword);
+
+        AgeCurrentCode(TimeSpan.FromMinutes(2)); // past the 1 minute resend wait
+        await Forgot(ApiFactory.AdminUsername);
+
+        Assert.Equal(2, _factory.Email.Sent.Count);
+        Assert.Equal(3, Attempts());
+    }
+
+    [Fact]
+    public async Task NoNewCode_AfterFiveWrongGuesses_UntilTheLastCodeExpires()
+    {
+        await Forgot(ApiFactory.AdminUsername);
+        for (var i = 0; i < 5; i++)
+            await Reset(ApiFactory.AdminUsername, "999999x", NewPassword);
+
+        AgeCurrentCode(TimeSpan.FromMinutes(2));
+        await Forgot(ApiFactory.AdminUsername);
+        Assert.Single(_factory.Email.Sent);
+
+        AgeCurrentCode(TimeSpan.FromMinutes(20)); // the code has expired now
+        await Forgot(ApiFactory.AdminUsername);
+        Assert.Equal(2, _factory.Email.Sent.Count);
+        Assert.Equal(0, Attempts());
+
+        var response = await Reset(ApiFactory.AdminUsername, LastCode(), NewPassword);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
 }

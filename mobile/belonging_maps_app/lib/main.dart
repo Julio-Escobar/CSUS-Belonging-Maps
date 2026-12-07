@@ -13,15 +13,29 @@ import 'screens/welcome_screen.dart';
 import 'screens/about_us_screen.dart';
 import 'screens/favorites_screen.dart';
 
+const String _arcGisApiKeyDefine = String.fromEnvironment('ARCGIS_API_KEY');
+const String _arcGisLicenseKeyDefine = String.fromEnvironment(
+  'ARCGIS_LICENSE_KEY',
+);
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await dotenv.load();
 
-  ArcGISEnvironment.apiKey = const String.fromEnvironment('ARCGIS_API_KEY');
-  const license = String.fromEnvironment('ARC_GIS_LICENSE');
-  if (license.isNotEmpty) {
-    final result = ArcGISEnvironment.setLicenseUsingKey(license);
-    debugPrint('ArcGIS license status: ${result.licenseStatus}');
+  final definedApiKey = _arcGisApiKeyDefine.trim();
+  final apiKey = definedApiKey.isNotEmpty
+      ? definedApiKey
+      : (dotenv.env['ARCGIS_API_KEY']?.trim() ?? '');
+  ArcGISEnvironment.apiKey = apiKey;
+
+  final definedLicenseKey = _arcGisLicenseKeyDefine.trim();
+  final licenseKey = definedLicenseKey.isNotEmpty
+      ? definedLicenseKey
+      : (dotenv.env['ARCGIS_LICENSE_KEY']?.trim() ?? '');
+  if (licenseKey.isNotEmpty) {
+    ArcGISEnvironment.setLicenseUsingKey(licenseKey);
   }
+
   final accessibilitySettings = await AccessibilitySettingsController.load();
 
   // Restore a saved admin login so the admin controls show right away (P1-216).

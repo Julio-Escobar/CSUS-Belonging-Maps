@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +21,7 @@ namespace BelongingMaps.API.Controllers
             _context = context;
         }
 
+        [Authorize(Roles = "Admin")]
         [HttpPost]
         [Consumes("multipart/form-data")]
         [RequestSizeLimit(ImageStore.MaxBytes + 64 * 1024)]
