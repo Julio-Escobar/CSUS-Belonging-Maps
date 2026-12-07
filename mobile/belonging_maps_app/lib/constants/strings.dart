@@ -52,6 +52,10 @@ class AppStrings {
 
   /// The Handshake job board for Sacramento State students. The navigation
   /// drawer opens this page outside the app instead of duplicating it.
+  /// Team email shown on the Contact Us screen. Same address as the privacy
+  /// policy's contact section.
+  static const String contactEmail = 'csusbelongingmapsdb@outlook.com';
+
   static const String jobOpportunitiesUrl =
       'https://app.joinhandshake.com/stu/schools/960';
 
