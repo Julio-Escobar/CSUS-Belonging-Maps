@@ -8,6 +8,7 @@ import '../services/accessibility_theme.dart';
 import '../services/auth_service.dart';
 import '../services/favorites_store.dart';
 import '../widgets/favorite_toggle_button.dart';
+import '../widgets/hamburger_menu.dart';
 import '../widgets/search_suggestion_list.dart';
 
 const Map<String, IconData> _iconOptions = {
@@ -19,21 +20,21 @@ const Map<String, IconData> _iconOptions = {
   'star': Icons.star_outline,
 };
 
-class OpportunitiesScreen extends StatefulWidget {
+class ScholarshipsScreen extends StatefulWidget {
   final http.Client? client;
   final String? initialOpportunityId;
 
-  const OpportunitiesScreen({
+  const ScholarshipsScreen({
     super.key,
     this.client,
     this.initialOpportunityId,
   });
 
   @override
-  State<OpportunitiesScreen> createState() => _OpportunitiesScreenState();
+  State<ScholarshipsScreen> createState() => _ScholarshipsScreenState();
 }
 
-class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
+class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
   static const Duration _requestTimeout = Duration(seconds: 10);
 
   bool _isLoading = true;
@@ -45,6 +46,10 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
   late final http.Client _client;
   late final bool _ownsClient;
 
+  // Built in list, shown when the server has no scholarships or can't be
+  // reached. Links should go straight to the scholarship's own page with no
+  // ad tracking parameters (gclid, utm_, srsltid): store reviewers flag
+  // misleading or affiliate looking links.
   static const List<_ScholarshipResource> _defaultResources = [
     _ScholarshipResource(
       title: 'SOMOS Scholarships',
@@ -56,12 +61,12 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
         _ScholarshipLink(
           name: 'Spirit of Giving',
           url:
-              'https://www.winecountrygiftbaskets.com/information/scholarship.asp?srsltid=AfmBOorZirDGNmjoTYp0012FuEBOmL4sSxC54JfpgxXuKkD4UILa99Z9',
+              'https://www.winecountrygiftbaskets.com/information/scholarship.asp',
         ),
         _ScholarshipLink(
           name: 'Hope College Scholarship',
           url:
-              'https://scholarships.sofiashope.org/?gad_source=1&gad_campaignid=22767042193&gbraid=0AAAAABJPZR5h7skRdflBR815h6GqSr5H3&gclid=Cj0KCQjwkILEBhDeARIsAL--pjzKdKWccMkaVu1HWZDRb4TKWMR4gNU3R0YXwwMBrmxCNCND_QyMenUaAqewEALw_wcB',
+              'https://scholarships.sofiashope.org/',
         ),
         _ScholarshipLink(
           name: 'Nueva Generacion',
@@ -73,20 +78,6 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
           url: 'https://chicanalatina.org/programs/scholarships/',
         ),
         _ScholarshipLink(
-          name: 'A Better Financial',
-          url:
-              'https://www.afsusa.org/study-abroad/scholarships/?lead_source=mediacause&utm_source=google-grant&utm_medium=ad-grant&utm_campaign=scholarships&utm_content=general-scholarships&creative=685517597456&keyword=scholarship%20programs%20for%20high%20school&matchtype=b&network=g&device=c&gad_source=1&gad_campaignid=1997297492&gbraid=0AAAAADs0D_8MlXNKek0Qi4I2Wxq7i2bWu&gclid=Cj0KCQjwkILEBhDeARIsAL--pjzNab0jxarQa08KhoWTtkG2ymX5gr-wuKPMv3aluBhqkx29yWtnUeQaAmnMEALw_wcB',
-        ),
-        //AICP Scholarship program link not working
-        _ScholarshipLink(name: 'AICP Scholarship program', url: ''),
-        //Double A Solution Scholarship link not working
-        _ScholarshipLink(name: 'Double A Solution Scholarship', url: ''),
-        _ScholarshipLink(
-          name: 'Dreamer\'s Roadmap Scholarship',
-          url:
-              'https://www.afsusa.org/study-abroad/scholarships/?lead_source=mediacause&utm_source=google-grant&utm_medium=ad-grant&utm_campaign=scholarships&utm_content=general-scholarships&creative=685517597456&keyword=scholarship%20programs%20for%20high%20school&matchtype=b&network=g&device=c&gad_source=1&gad_campaignid=1997297492&gbraid=0AAAAADs0D_8MlXNKek0Qi4I2Wxq7i2bWu&gclid=Cj0KCQjwkILEBhDeARIsAL--pjzNab0jxarQa08KhoWTtkG2ymX5gr-wuKPMv3aluBhqkx29yWtnUeQaAmnMEALw_wcB',
-        ),
-        _ScholarshipLink(
           name: 'El Futuro Scholarship',
           url: 'https://sachcc.org/scholarship/',
         ),
@@ -95,21 +86,8 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
           url: 'https://cienamigosedfund.org/',
         ),
         _ScholarshipLink(
-          name: 'BigSum Scholarship',
-          url: 'https://bigsunathletics.com/',
-        ),
-        _ScholarshipLink(
           name: 'Omega Phi Beta Foundation',
           url: 'http://opbfoundation.org/scholarships/',
-        ),
-        _ScholarshipLink(
-          name: 'Philip R. Nathe Scholarship',
-          url: 'https://www.napervilledui.com/',
-        ),
-        _ScholarshipLink(
-          name: 'RealityHop Scholarship',
-          url:
-              'https://www.ebcf.org/grants/scholarship-opportunities/?gad_source=1&gad_campaignid=20717852309&gbraid=0AAAAAo7ul86mzguYQHCn-pfdATO-KqZzJ&gclid=Cj0KCQjwkILEBhDeARIsAL--pjzfsfTzHC3VeH2aYDecNHThV5HRMWuPLfv9U5KFJF9ir6hnXrmrlCkaAt7mEALw_wcB',
         ),
         _ScholarshipLink(
           name: 'A. Martin Latino Scholarship',
@@ -162,7 +140,7 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
           url: 'https://salamcenter.org/education-scholarships/',
         ),
         _ScholarshipLink(
-          name: 'Manera West Scholarship',
+          name: 'Manara West Scholarship',
           url: 'https://manarawest.org/resources/',
         ),
         _ScholarshipLink(
@@ -310,21 +288,30 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
       if (data is! List) throw const FormatException('Expected a list');
 
       if (!mounted) return;
+      final loaded = data
+          .map(
+            (item) =>
+                _ScholarshipResource.fromJson(item as Map<String, dynamic>),
+          )
+          .toList();
       setState(() {
-        _resources = data
-            .map(
-              (item) =>
-                  _ScholarshipResource.fromJson(item as Map<String, dynamic>),
-            )
-            .toList();
+        // An empty server list falls back to the built in scholarships so
+        // the screen is never empty (same as Contact Us).
+        _resources = loaded.isEmpty ? List.of(_defaultResources) : loaded;
         _isLoading = false;
       });
       _openInitialFavoriteIfRequested();
     } catch (_) {
       _finishLoadingWithError(
-        'Could not load opportunities. Please try again.',
+        'Could not load scholarships. Please try again.',
       );
     }
+  }
+
+  void _retryLoad() {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+    _loadResources();
   }
 
   Uri? _apiUri(String path) {
@@ -333,21 +320,26 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
     return Uri.parse('$baseUrl$path');
   }
 
+  // If the server is down or still waking up, show the built in
+  // scholarships instead of an empty page, and offer a retry.
   void _finishLoadingWithError(String message) {
     if (!mounted) return;
     setState(() {
-      _resources = [];
+      _resources = List.of(_defaultResources);
       _isLoading = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            action: SnackBarAction(label: 'Retry', onPressed: _retryLoad),
+          ),
+        );
         if (widget.initialOpportunityId != null) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('This saved opportunity is no longer available.'),
+              content: Text('This saved scholarship is no longer available.'),
             ),
           );
         }
@@ -366,7 +358,7 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
       if (matches.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('This saved opportunity is no longer available.'),
+            content: Text('This saved scholarship is no longer available.'),
           ),
         );
         return;
@@ -450,17 +442,23 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
           ? await _client
                 .put(
                   uri,
-                  headers: {'Content-Type': 'application/json'},
+                  headers: AuthService.authHeaders(json: true),
                   body: body,
                 )
                 .timeout(_requestTimeout)
           : await _client
                 .post(
                   uri,
-                  headers: {'Content-Type': 'application/json'},
+                  headers: AuthService.authHeaders(json: true),
                   body: body,
                 )
                 .timeout(_requestTimeout);
+      if (await AuthService.handleRejectedLogin(response.statusCode)) {
+        if (!mounted) return;
+        setState(() {});
+        _showRequestError(AuthService.loginExpiredMessage);
+        return;
+      }
       if (response.statusCode != 200) {
         throw StateError(
           '${isEditing ? 'PUT' : 'POST'} returned ${response.statusCode}',
@@ -475,21 +473,21 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
         if (isEditing) {
           _resources[index] = saved;
         } else {
-          _resources.add(saved);
+          _resources.insert(0, saved);
         }
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isEditing ? 'Opportunity updated' : 'Opportunity added',
+            isEditing ? 'Scholarship updated' : 'Scholarship added',
           ),
         ),
       );
     } catch (_) {
       _showRequestError(
         isEditing
-            ? 'Could not update the opportunity. Please try again.'
-            : 'Could not add the opportunity. Please try again.',
+            ? 'Could not update the scholarship. Please try again.'
+            : 'Could not add the scholarship. Please try again.',
       );
     }
   }
@@ -499,9 +497,9 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
     final shouldDelete = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Opportunity'),
+        title: const Text('Delete Scholarship'),
         content: const Text(
-          'Are you sure you want to delete this opportunity?',
+          'Are you sure you want to delete this scholarship?',
         ),
         actions: [
           TextButton(
@@ -525,12 +523,20 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
     final id = _resources[index].id;
     final uri = id == null ? null : _apiUri('/api/opportunities/$id');
     if (uri == null) {
-      _showRequestError('Could not delete the opportunity. Please try again.');
+      _showRequestError('Could not delete the scholarship. Please try again.');
       return;
     }
 
     try {
-      final response = await _client.delete(uri).timeout(_requestTimeout);
+      final response = await _client
+          .delete(uri, headers: AuthService.authHeaders())
+          .timeout(_requestTimeout);
+      if (await AuthService.handleRejectedLogin(response.statusCode)) {
+        if (!mounted) return;
+        setState(() {});
+        _showRequestError(AuthService.loginExpiredMessage);
+        return;
+      }
       if (response.statusCode != 200) {
         throw StateError('DELETE returned ${response.statusCode}');
       }
@@ -539,9 +545,9 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
       setState(() => _resources.removeAt(index));
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Opportunity deleted')));
+      ).showSnackBar(const SnackBar(content: Text('Scholarship deleted')));
     } catch (_) {
-      _showRequestError('Could not delete the opportunity. Please try again.');
+      _showRequestError('Could not delete the scholarship. Please try again.');
     }
   }
 
@@ -569,16 +575,17 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
             _resources[i].hasVisibleLinks(today, includeExpired))
           i,
     ];
-    visibleIndexes.sort(
-      (left, right) => _resources[left].compareDisplayedOrder(
-        _resources[right],
-        today,
-        includeExpired,
-      ),
-    );
+    visibleIndexes.sort((left, right) {
+      final leftId = _resources[left].id;
+      final rightId = _resources[right].id;
+      if (leftId == null && rightId == null) return left.compareTo(right);
+      if (leftId == null) return 1;
+      if (rightId == null) return -1;
+      return rightId.compareTo(leftId);
+    });
     final resultLabel = visibleIndexes.length == 1
-        ? '1 opportunity found'
-        : '${visibleIndexes.length} opportunities found';
+        ? '1 scholarship found'
+        : '${visibleIndexes.length} scholarships found';
     final suggestions = _searchQuery.trim().isEmpty
         ? const <SearchSuggestion>[]
         : visibleIndexes
@@ -596,26 +603,20 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
               .toList(growable: false);
     final hasActiveFilters = selected != null || _searchQuery.trim().isNotEmpty;
 
-    return Scaffold(
-      backgroundColor: colors.pageBackground,
-      appBar: AppBar(
-        title: const Text(
-          'Opportunities',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: colors.primary,
-        foregroundColor: colors.onPrimary,
-        centerTitle: true,
-        actions: [
-          if (isAdmin)
-            IconButton(
-              icon: const Icon(Icons.add_circle_outline),
-              tooltip: 'Add opportunity',
-              onPressed: () => _showOpportunityDialog(),
-            ),
-        ],
-      ),
-      body: _isLoading
+    return HamburgerMenu(
+      title: 'Scholarships',
+      currentDestination: MenuDestination.scholarships,
+      actions: [
+        if (isAdmin)
+          IconButton(
+            icon: const Icon(Icons.add_circle_outline),
+            tooltip: 'Add scholarship',
+            onPressed: () => _showOpportunityDialog(),
+          ),
+      ],
+      body: Scaffold(
+        backgroundColor: colors.pageBackground,
+        body: _isLoading
           ? Center(child: CircularProgressIndicator(color: colors.primary))
           : ListView(
               children: [
@@ -630,14 +631,14 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
                             setState(() => _searchQuery = value),
                         textInputAction: TextInputAction.search,
                         decoration: InputDecoration(
-                          labelText: 'Search opportunities',
+                          labelText: 'Search scholarships',
                           hintText: 'Search programs or organizations',
                           prefixIcon: const Icon(Icons.search),
                           suffixIcon: _searchQuery.trim().isEmpty
                               ? null
                               : IconButton(
                                   icon: const Icon(Icons.clear),
-                                  tooltip: 'Clear opportunity search',
+                                  tooltip: 'Clear scholarship search',
                                   onPressed: _clearSearch,
                                 ),
                           border: const OutlineInputBorder(),
@@ -669,7 +670,7 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
                 if (isAdmin)
                   SwitchListTile.adaptive(
                     contentPadding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                    title: const Text('Include expired opportunities'),
+                    title: const Text('Include expired scholarships'),
                     value: _includeExpired,
                     onChanged: (value) =>
                         setState(() => _includeExpired = value),
@@ -691,7 +692,7 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Text(
-                          'No opportunities found.',
+                          'No scholarships found.',
                           style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 8),
@@ -737,6 +738,7 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> {
                   ),
               ],
             ),
+      ),
     );
   }
 }
@@ -971,7 +973,7 @@ class _OpportunityEditorDialogState extends State<_OpportunityEditorDialog> {
     final colors = AccessibilityColors.of(context);
 
     return AlertDialog(
-      title: Text(isEditing ? 'Edit Opportunity' : 'Add Opportunity'),
+      title: Text(isEditing ? 'Edit Scholarship' : 'Add Scholarship'),
       content: Form(
         key: formKey,
         child: SizedBox(
@@ -1035,7 +1037,7 @@ class _OpportunityEditorDialogState extends State<_OpportunityEditorDialog> {
                   runSpacing: 4,
                   children: [
                     const Text(
-                      'Opportunity Links',
+                      'Scholarship Links',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     TextButton.icon(
@@ -1280,20 +1282,6 @@ class _ScholarshipResource {
     return deadlines.isEmpty ? null : deadlines.first;
   }
 
-  int compareDisplayedOrder(
-    _ScholarshipResource other,
-    DateTime today,
-    bool includeExpired,
-  ) {
-    final deadline = nextVisibleDeadline(today, includeExpired);
-    final otherDeadline = other.nextVisibleDeadline(today, includeExpired);
-    if (deadline == null && otherDeadline == null)
-      return title.compareTo(other.title);
-    if (deadline == null) return 1;
-    if (otherDeadline == null) return -1;
-    return deadline.compareTo(otherDeadline);
-  }
-
   Map<String, dynamic> toJson() => {
     'title': title,
     'description': description,
@@ -1353,7 +1341,7 @@ class _ResourceCard extends StatelessWidget {
               child: Semantics(
                 button: true,
                 label: '${resource.title}. ${resource.description}',
-                hint: 'Double tap to view opportunity details and links.',
+                hint: 'Double tap to view scholarship details and links.',
                 onTap: onTap,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
@@ -1382,6 +1370,8 @@ class _ResourceCard extends StatelessWidget {
                             children: [
                               Text(
                                 resource.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.titleMedium
                                     ?.copyWith(
                                       color: colors.primaryText,
@@ -1391,6 +1381,8 @@ class _ResourceCard extends StatelessWidget {
                               const SizedBox(height: 6),
                               Text(
                                 resource.description,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodyMedium
                                     ?.copyWith(
                                       color: colors.secondaryText,
@@ -1413,7 +1405,7 @@ class _ResourceCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Tooltip(
-                          message: 'View opportunity details',
+                          message: 'View scholarship details',
                           child: Icon(
                             Icons.chevron_right,
                             color: colors.secondaryText,

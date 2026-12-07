@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../widgets/hamburger_menu.dart';
 import '../services/auth_service.dart';
 import '../services/login_lockout.dart';
+import 'forgot_password_screen.dart';
 import 'welcome_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -76,9 +77,12 @@ class _LoginScreenState extends State<LoginScreen> {
       case LoginResult.success:
         await _lockout.reset();
         if (!mounted) return;
-        Navigator.pushReplacement(
+        // Start over at Welcome so the login page and any pages opened
+        // beneath it are cleared from the back stack (P1-252).
+        Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+          (route) => false,
         );
       case LoginResult.invalidCredentials:
         await _handleRejectedLogin();
@@ -95,6 +99,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return HamburgerMenu(
       title: "Login",
+      currentDestination: MenuDestination.login,
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -119,6 +124,20 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Text("Login"),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _isLoading
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ForgotPasswordScreen(
+                          client: widget.client,
+                          initialUsername: usernameController.text.trim(),
+                        ),
+                      ),
+                    ),
+              child: const Text("Forgot password?"),
             ),
           ],
         ),

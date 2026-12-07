@@ -1,9 +1,14 @@
 import 'package:arcgis_maps/arcgis_maps.dart';
 import 'package:flutter/material.dart';
 
+import '/constants/campus_map_urls.dart';
 import '/models/location_attributes.dart';
 import '/services/accessibility_theme.dart';
+import '/services/campus_map_bounds.dart';
+import '/services/current_location.dart';
 import '/services/map_location_source.dart';
+import '/services/map_tap_target.dart';
+import '/widgets/current_location_buttons.dart';
 import '/widgets/lactation_room_info_card.dart';
 import '/widgets/map_location_browser.dart';
 import '/widgets/map_zoom_controls.dart';
@@ -13,17 +18,10 @@ const String lactationRoomsLayerUrl =
     'https://services5.arcgis.com/nXNRC1vdZsFxBgaG/arcgis/rest/services/'
     'SacStateMothersRooms/FeatureServer/0';
 
-const String lactationRoomsIconAsset =
-    'assets/map_icons/general/LactationRooms.png';
-
-const double _campusLatitude = 38.56091;
-const double _campusLongitude = -121.42405;
 const double _campusScale = 8500;
 
-const double _campusExtentXMin = -121.4315;
-const double _campusExtentYMin = 38.5495;
-const double _campusExtentXMax = -121.4105;
-const double _campusExtentYMax = 38.5690;
+/// Size of the enlarged marker drawn for the selected lactation room.
+const double _selectedRoomIconSize = 44;
 
 class LactationRoomsMap extends StatefulWidget {
   const LactationRoomsMap({super.key});
@@ -36,6 +34,7 @@ class _LactationRoomsMapState extends State<LactationRoomsMap> {
   late final ArcGISMap _map;
   late final ArcGISMapViewController _mapController;
   late final FeatureLayer _roomsLayer;
+  final GraphicsOverlay _userOverlay = GraphicsOverlay();
   final GraphicsOverlay _selectionOverlay = GraphicsOverlay();
   ArcGISImage? _roomIconImage;
   Map<String, dynamic>? _selectedAttributes;
@@ -46,44 +45,22 @@ class _LactationRoomsMapState extends State<LactationRoomsMap> {
   void initState() {
     super.initState();
 
-    final worldBasemapLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(
-        'https://basemaps.arcgis.com/arcgis/rest/services/'
-        'World_Basemap_v2/VectorTileServer',
-      ),
-    );
     final campusBasemapLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(
-        'https://vectortileservices5.arcgis.com/nXNRC1vdZsFxBgaG/arcgis/rest/'
-        'services/CampusBasemapv3/VectorTileServer',
-      ),
+      Uri.parse(campusBasemapUrl),
     );
     final campusLabelsLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(
-        'https://www.arcgis.com/sharing/rest/content/items/'
-        'a8416e7b45034be7b748071e10dde506/resources/styles/root.json',
-      ),
+      Uri.parse(campusLabelsStyleUrl),
     );
 
-    _map =
-        ArcGISMap.withBasemap(
-            Basemap.withLayers(
-              baseLayers: [worldBasemapLayer, campusBasemapLayer],
-              referenceLayers: const [],
-            ),
-          )
-          ..initialViewpoint = Viewpoint.withLatLongScale(
-            latitude: _campusLatitude,
-            longitude: _campusLongitude,
-            scale: _campusScale,
-          )
-          ..maxExtent = Envelope.fromXY(
-            xMin: _campusExtentXMin,
-            yMin: _campusExtentYMin,
-            xMax: _campusExtentXMax,
-            yMax: _campusExtentYMax,
-            spatialReference: SpatialReference.wgs84,
-          );
+    // The OpenStreetMap streets basemap style supplies the surrounding city
+    // context; the campus vector tiles draw above it.
+    _map = ArcGISMap.withBasemapStyle(BasemapStyle.openStreets)
+      ..initialViewpoint = Viewpoint.withLatLongScale(
+        latitude: campusMapLatitude,
+        longitude: campusMapLongitude,
+        scale: _campusScale,
+      )
+      ..maxExtent = campusMapMaxExtent();
 
     _roomsLayer =
         FeatureLayer.withFeatureTable(
@@ -97,11 +74,14 @@ class _LactationRoomsMapState extends State<LactationRoomsMap> {
             )..outline = SimpleLineSymbol(color: Colors.white, width: 2),
           );
 
+    // The campus tiles draw above the basemap and the label tiles above them,
+    // with the room markers on top so the building names stay readable.
     _map.operationalLayers
+      ..add(campusBasemapLayer)
       ..add(campusLabelsLayer)
       ..add(_roomsLayer);
     _mapController = ArcGISMapView.createController()..arcGISMap = _map;
-    _mapController.graphicsOverlays.add(_selectionOverlay);
+    _mapController.graphicsOverlays.addAll([_userOverlay, _selectionOverlay]);
     _applyRoomIcon();
     _loadMapData();
   }
@@ -157,19 +137,38 @@ class _LactationRoomsMapState extends State<LactationRoomsMap> {
     final result = await _mapController.identifyLayer(
       _roomsLayer,
       screenPoint: screenPoint,
-      tolerance: 20,
-      maximumResults: 1,
+      tolerance: mapIconTapTolerance(_selectedRoomIconSize),
+      maximumResults: 5,
     );
     if (!mounted) return;
 
-    final element = result.geoElements.firstOrNull;
-    if (element?.attributes == null) {
+    final candidates = <MapTapCandidate<VoidCallback>>[];
+    for (final element in result.geoElements) {
+      final attributes = element.attributes;
+      if (attributes.isEmpty) continue;
+
+      final position = mapGeometryScreenPoint(_mapController, element.geometry);
+      if (position == null) continue;
+
+      candidates.add(
+        MapTapCandidate(
+          value: () {
+            setState(() => _selectedAttributes = attributes);
+            _showSelectedRoomIcon(element.geometry);
+          },
+          screenPoint: position,
+          tolerance: mapIconTapTolerance(_selectedRoomIconSize),
+        ),
+      );
+    }
+
+    final onSelected = nearestMapTapCandidate(candidates, screenPoint);
+    if (onSelected == null) {
       _dismissLocationCard();
       return;
     }
 
-    setState(() => _selectedAttributes = element!.attributes);
-    _showSelectedRoomIcon(element!.geometry);
+    onSelected();
   }
 
   void _showSelectedRoomIcon(Geometry? geometry) {
@@ -181,9 +180,9 @@ class _LactationRoomsMapState extends State<LactationRoomsMap> {
         ? (SimpleMarkerSymbol(
             style: SimpleMarkerSymbolStyle.circle,
             color: const Color.fromARGB(255, 47, 95, 62),
-            size: 44,
+            size: _selectedRoomIconSize,
           )..outline = SimpleLineSymbol(color: Colors.white, width: 2))
-        : _roomMarkerSymbol(image, 44);
+        : _roomMarkerSymbol(image, _selectedRoomIconSize);
     _selectionOverlay.graphics.add(Graphic(geometry: geometry, symbol: symbol));
   }
 
@@ -244,6 +243,10 @@ class _LactationRoomsMapState extends State<LactationRoomsMap> {
     await _mapController.setViewpointScale(currentScale * 2);
   }
 
+  Future<void> _getCurrentLocation() {
+    return showCurrentLocation(context, _mapController, _userOverlay);
+  }
+
   String get _selectedBuildingName =>
       cleanLocationAttribute(_selectedAttributes?['RefName']);
 
@@ -269,6 +272,7 @@ class _LactationRoomsMapState extends State<LactationRoomsMap> {
                   onTap: _handleMapTap,
                 ),
                 MapZoomControls(onZoomIn: _zoomIn, onZoomOut: _zoomOut),
+                CurrentLocationButton(onPressed: _getCurrentLocation),
                 Positioned(
                   top: 12,
                   right: 12,

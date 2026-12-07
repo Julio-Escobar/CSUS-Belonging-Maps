@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:belonging_maps_app/screens/community_resources_screen.dart';
+import 'package:belonging_maps_app/screens/announcements_screen.dart';
 import 'package:belonging_maps_app/screens/login_screen.dart';
 import 'package:belonging_maps_app/screens/organization_resources_screen.dart';
 import 'package:belonging_maps_app/services/auth_service.dart';
@@ -25,23 +25,23 @@ void main() {
   tearDown(() => AuthService.isAdmin = false);
 
   testWidgets(
-    'community resource view, edit, and delete are separate actions',
+    'announcement view, edit, and delete are separate actions',
     (tester) async {
       final semantics = tester.ensureSemantics();
       AuthService.isAdmin = true;
       await tester.pumpWidget(
-        const MaterialApp(home: CommunityResourcesScreen()),
+        const MaterialApp(home: AnnouncementsScreen()),
       );
       await tester.pumpAndSettle();
 
       expect(
-        find.bySemanticsLabel(RegExp('View information for Food Pantry')),
+        find.bySemanticsLabel(RegExp('View information for Childcare Services')),
         findsOneWidget,
       );
-      expect(find.byTooltip('Edit Food Pantry'), findsOneWidget);
-      expect(find.byTooltip('Delete Food Pantry'), findsOneWidget);
+      expect(find.byTooltip('Edit Childcare Services'), findsOneWidget);
+      expect(find.byTooltip('Delete Childcare Services'), findsOneWidget);
       tester.semantics.tap(
-        semanticTapByLabel(RegExp('^View information for Food Pantry')),
+        semanticTapByLabel(RegExp('^View information for Childcare Services')),
       );
       await tester.pumpAndSettle();
       expect(find.text('Resource information'), findsOneWidget);
@@ -56,21 +56,21 @@ void main() {
     AuthService.isAdmin = true;
 
     await tester.pumpWidget(
-      const MaterialApp(home: CommunityResourcesScreen()),
+      const MaterialApp(home: AnnouncementsScreen()),
     );
     await tester.pumpAndSettle();
-    tester.semantics.tap(semanticTapByTooltip('Edit Food Pantry'));
+    tester.semantics.tap(semanticTapByTooltip('Edit Childcare Services'));
     await tester.pumpAndSettle();
     expect(find.text('Edit Resource'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    tester.semantics.tap(semanticTapByTooltip('Delete Food Pantry'));
+    tester.semantics.tap(semanticTapByTooltip('Delete Childcare Services'));
     await tester.pumpAndSettle();
     expect(find.text('Delete Resource'), findsOneWidget);
     tester.semantics.tap(semanticTapByLabel('Delete'));
     await tester.pumpAndSettle();
-    expect(find.text('Food Pantry'), findsNothing);
+    expect(find.text('Childcare Services'), findsNothing);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -133,7 +133,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(home: CommunityResourcesScreen()),
+      const MaterialApp(home: AnnouncementsScreen()),
     );
     await tester.pumpAndSettle();
     expect(find.byTooltip(RegExp(r'^Edit ')), findsNothing);
@@ -151,7 +151,7 @@ void main() {
     expect(find.byTooltip(RegExp(r'^Delete ')), findsNothing);
   });
 
-  testWidgets('unfinished map-editing menu entries have no action', (
+  testWidgets('admin menu no longer offers map location editing', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -163,12 +163,9 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final title in ['Edit Maps', 'Add Location', 'Delete Entries']) {
-      final tile = tester.widget<ListTile>(
-        find.ancestor(of: find.text(title), matching: find.byType(ListTile)),
-      );
-      expect(tile.enabled, isFalse);
-      expect(tile.onTap, isNull);
+      expect(find.text(title), findsNothing);
     }
+    expect(find.text('Change Password'), findsOneWidget);
     expect(find.text('Logout'), findsOneWidget);
     semantics.dispose();
   });

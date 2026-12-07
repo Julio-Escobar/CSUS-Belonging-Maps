@@ -4,13 +4,18 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:arcgis_maps/arcgis_maps.dart';
 
+import '/constants/campus_map_urls.dart';
 import '/models/ummah_campus_center.dart';
 import '/models/ummah_campus_food.dart';
 import '/models/ummah_campus_prayer.dart';
 import '/models/ummah_campus_resource.dart';
 import '/services/accessibility_theme.dart';
+import '/services/campus_map_bounds.dart';
+import '/services/campus_map_card_logo.dart';
 import '/services/current_location.dart';
+import '/services/map_camera.dart';
 import '/services/map_location_source.dart';
+import '/services/map_tap_target.dart';
 import '/services/ummah_campus_centers.dart';
 import '/services/ummah_campus_food.dart';
 import '/services/ummah_campus_prayer.dart';
@@ -24,27 +29,10 @@ import '/widgets/map_search_bar.dart';
 import '/widgets/map_zoom_controls.dart';
 import '/widgets/search_suggestion_list.dart';
 
-/// Campus vector tile basemap published by the Sacramento State MLRC. It is the
-/// same `CampusBasemapv3` tile service the Ummah Resource Map story map and the
-/// SOMOS campus map draw, so the Ummah map matches the story map's building
-/// footprints.
-const String ummahCampusBasemapUrl =
-    'https://vectortileservices5.arcgis.com/nXNRC1vdZsFxBgaG/arcgis/rest/services/CampusBasemapv3/VectorTileServer';
-const String _openStreetMapBasemapUrl =
-    'https://basemaps.arcgis.com/arcgis/rest/services/OpenStreetMap_v2/VectorTileServer';
-
-/// Label-only "Light Gray Reference" vector tile style (ArcGIS item
-/// a8416e7b45034be7b748071e10dde506, "LightGreyReferenceEdited"). Drawn above
-/// the campus basemap tiles but below the Ummah markers so building names stay
-/// readable over the campus building footprints. The CampusBasemapv3 style has
-/// no label layers of its own, so this is what supplies the building names.
-const String ummahCampusLabelsStyleUrl =
-    'https://www.arcgis.com/sharing/rest/content/items/a8416e7b45034be7b748071e10dde506/resources/styles/root.json';
-
 const Color _ummahMarkerColor = Color(0xFF2F5F3E);
 
-/// The Ummah map logo shown in the location card for every location that has
-/// no bundled logo of its own.
+/// The Ummah community logo, shown in a location card only when the location
+/// has no marker icon or number of its own.
 const String _defaultOrgLogoAsset = 'assets/ummah_logo_temp.png';
 
 // The prayer room markers match the numbered resource markers, which are drawn
@@ -89,17 +77,23 @@ double ummahCenterMarkerBaseSize({
   return hasOwnLogo ? logoSize : size;
 }
 
-const double _campusLatitude = 38.56091;
-const double _campusLongitude = -121.42405;
-const double _campusScale = 8000;
+/// The category filter options for the Ummah campus map: the same sections the
+/// Browse locations list shows for the loaded datasets.
+Set<String> ummahCampusFilterCategories({
+  required List<UmmahCampusResource> resources,
+  required List<UmmahCampusCenter> centers,
+  required List<UmmahCampusFood> food,
+  required List<UmmahCampusPrayer> prayers,
+}) {
+  return <String>{
+    if (prayers.isNotEmpty) ummahCampusPrayerCategory,
+    if (food.isNotEmpty) ummahCampusFoodCategory,
+    if (centers.isNotEmpty) ummahCampusCentersCategory,
+    if (resources.isNotEmpty) ummahCampusResourcesCategory,
+  };
+}
 
-// Padded campus bounds so the user cannot pan the campus completely away. The
-// bounds also cover Folsom Hall on the south edge of campus, which the Ummah
-// Resource Map lists as one of the two prayer room locations.
-const double _campusExtentXMin = -121.4315;
-const double _campusExtentYMin = 38.5495;
-const double _campusExtentXMax = -121.4105;
-const double _campusExtentYMax = 38.5690;
+const double _campusScale = 8000;
 
 class UmmahCampusMap extends StatefulWidget {
   const UmmahCampusMap({super.key});
@@ -151,24 +145,28 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
     _prayers,
     query: _searchQuery,
     categories: _selectedCategories,
+    browseCategory: ummahCampusPrayerCategory,
   );
 
   List<UmmahCampusFood> get _visibleFood => filterUmmahCampusFood(
     _food,
     query: _searchQuery,
     categories: _selectedCategories,
+    browseCategory: ummahCampusFoodCategory,
   );
 
   List<UmmahCampusCenter> get _visibleCenters => filterUmmahCampusCenters(
     _centers,
     query: _searchQuery,
     categories: _selectedCategories,
+    browseCategory: ummahCampusCentersCategory,
   );
 
   List<UmmahCampusResource> get _visibleResources => filterUmmahCampusResources(
     _resources,
     query: _searchQuery,
     categories: _selectedCategories,
+    browseCategory: ummahCampusResourcesCategory,
   );
 
   /// Suggestions for the current query: the prayer rooms and centers first,
@@ -177,42 +175,50 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
     if (_searchQuery.isEmpty || !_showSearchSuggestions) return const [];
 
     return <SearchSuggestion>[
-      ..._visiblePrayers.take(5).map(
-        (prayer) => SearchSuggestion(
-          title: prayer.name,
-          subtitle: prayer.locationLabel,
-          onSelected: () {
-            _selectPrayerSuggestion(prayer);
-          },
-        ),
-      ),
-      ..._visibleCenters.take(5).map(
-        (center) => SearchSuggestion(
-          title: center.name,
-          subtitle: center.locationLabel,
-          onSelected: () {
-            _selectCenterSuggestion(center);
-          },
-        ),
-      ),
-      ..._visibleFood.take(5).map(
-        (food) => SearchSuggestion(
-          title: food.name,
-          subtitle: food.locationLabel,
-          onSelected: () {
-            _selectFoodSuggestion(food);
-          },
-        ),
-      ),
-      ..._visibleResources.take(5).map(
-        (resource) => SearchSuggestion(
-          title: resource.name,
-          subtitle: resource.locationLabel,
-          onSelected: () {
-            _selectResourceSuggestion(resource);
-          },
-        ),
-      ),
+      ..._visiblePrayers
+          .take(5)
+          .map(
+            (prayer) => SearchSuggestion(
+              title: prayer.name,
+              subtitle: prayer.locationLabel,
+              onSelected: () {
+                _selectPrayerSuggestion(prayer);
+              },
+            ),
+          ),
+      ..._visibleCenters
+          .take(5)
+          .map(
+            (center) => SearchSuggestion(
+              title: center.name,
+              subtitle: center.locationLabel,
+              onSelected: () {
+                _selectCenterSuggestion(center);
+              },
+            ),
+          ),
+      ..._visibleFood
+          .take(5)
+          .map(
+            (food) => SearchSuggestion(
+              title: food.name,
+              subtitle: food.locationLabel,
+              onSelected: () {
+                _selectFoodSuggestion(food);
+              },
+            ),
+          ),
+      ..._visibleResources
+          .take(5)
+          .map(
+            (resource) => SearchSuggestion(
+              title: resource.name,
+              subtitle: resource.locationLabel,
+              onSelected: () {
+                _selectResourceSuggestion(resource);
+              },
+            ),
+          ),
     ].take(5).toList(growable: false);
   }
 
@@ -220,48 +226,40 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
   void initState() {
     super.initState();
 
-    final openStreetMapLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(_openStreetMapBasemapUrl),
-    );
     final campusBasemapLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(ummahCampusBasemapUrl),
+      Uri.parse(campusBasemapUrl),
     );
     final campusLabelsLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(ummahCampusLabelsStyleUrl),
+      Uri.parse(campusLabelsStyleUrl),
     );
 
-    // The campus vector tiles draw on top of the global OpenStreetMap basemap.
-    _map =
-        ArcGISMap.withBasemap(
-            Basemap.withLayers(
-              baseLayers: [openStreetMapLayer, campusBasemapLayer],
-              referenceLayers: const [],
-            ),
-          )
-          ..initialViewpoint = Viewpoint.withLatLongScale(
-            latitude: _campusLatitude,
-            longitude: _campusLongitude,
-            scale: _campusScale,
-          )
-          ..maxExtent = Envelope.fromXY(
-            xMin: _campusExtentXMin,
-            yMin: _campusExtentYMin,
-            xMax: _campusExtentXMax,
-            yMax: _campusExtentYMax,
-            spatialReference: SpatialReference.wgs84,
-          );
+    // The OpenStreetMap streets basemap style supplies the surrounding city
+    // context; the campus vector tiles draw above it.
+    _map = ArcGISMap.withBasemapStyle(BasemapStyle.openStreets)
+      ..initialViewpoint = Viewpoint.withLatLongScale(
+        latitude: campusMapLatitude,
+        longitude: campusMapLongitude,
+        scale: _campusScale,
+      )
+      ..maxExtent = campusMapMaxExtent();
 
-    // The label tiles draw above the campus tiles but below the Ummah markers
-    // so the building names stay readable and the markers stay on top.
+    // The campus tiles draw above the basemap and the label tiles above them,
+    // but both stay below the Ummah markers so the building names stay readable
+    // and the markers stay on top.
+    _map.operationalLayers.add(campusBasemapLayer);
     _map.operationalLayers.add(campusLabelsLayer);
 
     _mapController = ArcGISMapView.createController()..arcGISMap = _map;
+    // Overlays draw bottom-to-top: later entries render above earlier ones.
+    // The centers are added last (below only the enlarged selection icon) so
+    // they are the top layer of location icons. Tapping relies on the SDK's
+    // top-to-bottom identify results to break ties in the centers' favour.
     _mapController.graphicsOverlays.addAll([
       _userOverlay,
       _prayerOverlay,
       _foodOverlay,
-      _centersOverlay,
       _resourcesOverlay,
+      _centersOverlay,
       _selectionOverlay,
     ]);
     _loadMapData();
@@ -425,7 +423,9 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
         if (!mounted) return;
         _centerIconImages[asset] = image;
       } catch (error) {
-        debugPrint('Failed to load the Ummah campus center icon $asset: $error');
+        debugPrint(
+          'Failed to load the Ummah campus center icon $asset: $error',
+        );
       }
     }
 
@@ -530,7 +530,9 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
   }
 
   /// Draws the campus centers with their own icons (or the shared placeholder
-  /// while the real logos are not bundled yet).
+  /// while the real logos are not bundled yet). The centers overlay is added
+  /// after the other marker overlays so the centers are the top layer of
+  /// location icons.
   void _renderCenterMarkers() {
     _centersOverlay.graphics.clear();
 
@@ -556,8 +558,8 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
     }
   }
 
-  /// Draws the numbered campus resources. They are added last so they draw on
-  /// top of the other markers and stay tappable where locations overlap.
+  /// Draws the numbered campus resources. They sit above the prayer and food
+  /// markers but below the campus centers, which are the top icon layer.
   void _renderResourceMarkers() {
     _resourcesOverlay.graphics.clear();
     _selectionOverlay.graphics.clear();
@@ -746,81 +748,80 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
     if (_isLoading || _loadFailed) return;
 
     try {
-      // Numbered resource markers are drawn on top, so they take precedence
-      // over the other Ummah markers.
-      final resourceResult = await _mapController.identifyGraphicsOverlay(
-        _resourcesOverlay,
-        screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
-      );
-
-      if (!mounted) return;
-
-      final resourceGraphic = resourceResult.graphics.firstOrNull;
-      final resourceAttributes = resourceGraphic?.attributes;
-      if (resourceGraphic != null &&
-          resourceAttributes != null &&
-          resourceAttributes.isNotEmpty) {
-        _selectResource(resourceGraphic, resourceAttributes);
-        return;
-      }
-
-      final prayerResult = await _mapController.identifyGraphicsOverlay(
+      final overlays = [
         _prayerOverlay,
-        screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
-      );
-
-      if (!mounted) return;
-
-      final prayerGraphic = prayerResult.graphics.firstOrNull;
-      final prayerAttributes = prayerGraphic?.attributes;
-      if (prayerGraphic != null &&
-          prayerAttributes != null &&
-          prayerAttributes.isNotEmpty) {
-        _selectPrayer(prayerGraphic, prayerAttributes);
-        return;
-      }
-
-      final foodResult = await _mapController.identifyGraphicsOverlay(
         _foodOverlay,
-        screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
-      );
-
-      if (!mounted) return;
-
-      final foodGraphic = foodResult.graphics.firstOrNull;
-      final foodAttributes = foodGraphic?.attributes;
-      if (foodGraphic != null &&
-          foodAttributes != null &&
-          foodAttributes.isNotEmpty) {
-        _selectFood(foodGraphic, foodAttributes);
-        return;
-      }
-
-      final centerResult = await _mapController.identifyGraphicsOverlay(
         _centersOverlay,
+        _resourcesOverlay,
+        _selectionOverlay,
+      ];
+
+      // A single generous search radius finds every icon near the tap; each
+      // result is then limited by the size of its own drawn symbol below.
+      final overlayResults = await _mapController.identifyGraphicsOverlays(
         screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
+        tolerance: mapOverlaysTapSearchTolerance(overlays),
+        // No cap: the nearest icon must win even in a dense cluster.
+        maximumResultsPerOverlay: null,
       );
 
       if (!mounted) return;
 
-      final centerGraphic = centerResult.graphics.firstOrNull;
-      final centerAttributes = centerGraphic?.attributes;
-      if (centerGraphic != null &&
-          centerAttributes != null &&
-          centerAttributes.isNotEmpty) {
-        _selectCenter(centerGraphic, centerAttributes);
+      // Results are returned top-most first, which is also the order used to
+      // break ties between icons that share a location.
+      final candidates = <MapTapCandidate<VoidCallback>>[];
+
+      for (final result in overlayResults) {
+        final overlay = result.graphicsOverlay;
+        if (!overlays.contains(overlay)) continue;
+        final isSelection = identical(overlay, _selectionOverlay);
+
+        for (final graphic in result.graphics) {
+          final attributes = graphic.attributes;
+          if (!isSelection && attributes.isEmpty) continue;
+
+          final position = mapGeometryScreenPoint(
+            _mapController,
+            graphic.geometry,
+          );
+          if (position == null) continue;
+
+          final VoidCallback? onSelected;
+          if (isSelection) {
+            // The card for the enlarged icon is already open; tapping it still
+            // recenters the camera on the location.
+            onSelected = () =>
+                centerMapOnLocation(_mapController, graphic.geometry);
+          } else if (identical(overlay, _resourcesOverlay)) {
+            onSelected = () => _selectResource(graphic, attributes);
+          } else if (identical(overlay, _prayerOverlay)) {
+            onSelected = () => _selectPrayer(graphic, attributes);
+          } else if (identical(overlay, _foodOverlay)) {
+            onSelected = () => _selectFood(graphic, attributes);
+          } else if (identical(overlay, _centersOverlay)) {
+            onSelected = () => _selectCenter(graphic, attributes);
+          } else {
+            onSelected = null;
+          }
+          if (onSelected == null) continue;
+
+          candidates.add(
+            MapTapCandidate(
+              value: onSelected,
+              screenPoint: position,
+              tolerance: mapSymbolTapTolerance(graphic.symbol),
+            ),
+          );
+        }
+      }
+
+      final onSelected = nearestMapTapCandidate(candidates, screenPoint);
+      if (onSelected == null) {
+        _dismissLocationCard();
         return;
       }
 
-      _dismissLocationCard();
+      onSelected();
     } catch (error) {
       debugPrint('Failed to identify an Ummah campus location: $error');
     }
@@ -847,6 +848,8 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
         ),
       );
     }
+
+    centerMapOnLocation(_mapController, graphic.geometry);
   }
 
   /// Shows the info card for a tapped prayer room and enlarges its marker.
@@ -871,6 +874,8 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
         ),
       ),
     );
+
+    centerMapOnLocation(_mapController, graphic.geometry);
   }
 
   /// Shows the info card for a tapped halal food option and enlarges its icon.
@@ -895,6 +900,8 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
         ),
       ),
     );
+
+    centerMapOnLocation(_mapController, graphic.geometry);
   }
 
   /// Shows the info card for a tapped campus center and enlarges its marker.
@@ -923,6 +930,8 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
         ),
       ),
     );
+
+    centerMapOnLocation(_mapController, graphic.geometry);
   }
 
   Future<void> _showPrayerOnMap(UmmahCampusPrayer prayer) async {
@@ -1105,7 +1114,7 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
   }
 
   Future<void> _getCurrentLocation() {
-    return showCurrentLocation(_mapController, _userOverlay);
+    return showCurrentLocation(context, _mapController, _userOverlay);
   }
 
   void _dismissLocationCard() {
@@ -1129,12 +1138,6 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
     });
   }
 
-  /// The attribute map handed to [MapLocation], which reads a `Name` key for the
-  /// title shown in the Browse locations list while the info card reads `NAME`.
-  Map<String, dynamic> _browseAttributes(Map<String, dynamic> attributes) {
-    return <String, dynamic>{...attributes, 'Name': attributes['NAME']};
-  }
-
   Future<void> _browseLocations() async {
     if (!_hasLocations) return;
 
@@ -1153,7 +1156,7 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
                 .take(mapLocationPageSize)
                 .map(
                   (prayer) => MapLocation.fromAttributes(
-                    _browseAttributes(prayer.toAttributes()),
+                    prayer.toAttributes(),
                     category: prayer.category,
                   ),
                 )
@@ -1173,7 +1176,7 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
                 .take(mapLocationPageSize)
                 .map(
                   (food) => MapLocation.fromAttributes(
-                    _browseAttributes(food.toAttributes()),
+                    food.toAttributes(),
                     category: food.category,
                   ),
                 )
@@ -1186,14 +1189,14 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
         ),
       if (visibleCenters.isNotEmpty)
         MapLocationSource(
-          name: 'Campus Centers',
+          name: ummahCampusCentersCategory,
           loadPage: (offset) async {
             final locations = visibleCenters
                 .skip(offset)
                 .take(mapLocationPageSize)
                 .map(
                   (center) => MapLocation.fromAttributes(
-                    _browseAttributes(center.toAttributes()),
+                    center.toAttributes(),
                     category: center.category,
                   ),
                 )
@@ -1206,14 +1209,14 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
         ),
       if (visibleResources.isNotEmpty)
         MapLocationSource(
-          name: 'Campus Resources',
+          name: ummahCampusResourcesCategory,
           loadPage: (offset) async {
             final locations = visibleResources
                 .skip(offset)
                 .take(mapLocationPageSize)
                 .map(
                   (resource) => MapLocation.fromAttributes(
-                    _browseAttributes(resource.toAttributes()),
+                    resource.toAttributes(),
                     category: resource.category,
                   ),
                 )
@@ -1268,33 +1271,34 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
 
   LocationInfoData _buildLocationInfoData() {
     final attributes = _selectedAttributes;
-    final locationName = _cleanField(attributes?['NAME']);
 
-    // Centers draw their own logo beside the card title; every other location
-    // keeps the Ummah map logo.
-    final orgLogo = _selectedOrgLogo();
+    // Centers show the same icon as their map marker beside the card title;
+    // every other location uses the icon drawn for its marker.
+    final center = _selectedCenter();
+    final icon = campusMapCardLogo(
+      centerIconAsset: center?.iconAsset,
+      mapLogoAsset: _defaultOrgLogoAsset,
+      centerBackgroundColor: _centerBackgroundColor(center?.background),
+      iconAsset: center == null ? _cleanField(attributes?['ICON_ASSET']) : null,
+      resourceNumber: center == null
+          ? _cleanField(attributes?['NUMBER'])
+          : null,
+      markerColor: _ummahMarkerColor,
+    );
 
-    return LocationInfoData(
-      cardTitle: locationName.isNotEmpty
-          ? locationName
-          : 'Ummah Campus Location',
-      address: _cleanField(attributes?['ADDRESS']),
-      category: _cleanField(attributes?['CATEGORY']),
-      type: _cleanField(attributes?['TYPE']),
-      website: _cleanField(attributes?['WEBSITE']),
-      phone: _cleanField(attributes?['PHONE']),
-      email: _cleanField(attributes?['EMAIL']),
-      description: _cleanField(attributes?['DESCRIPTION']),
-      imageUrl: null,
-      imageAsset: null,
-      socialLinks: const {},
+    return LocationInfoData.fromAttributes(
+      attributes,
+      fallbackTitle: 'Ummah Campus Location',
       locationLat: _selectedLat,
       locationLng: _selectedLng,
-      orgLogo: orgLogo,
-      // Center logos are wide wordmarks, so they are fitted inside the card's
-      // logo box instead of being cropped to a circle. The Ummah map logo is
-      // square and keeps the original circular avatar.
-      orgLogoFit: orgLogo == _defaultOrgLogoAsset ? null : BoxFit.contain,
+      orgLogo: icon.asset,
+      orgLogoLabel: icon.label,
+      // Center icons are fitted inside the card's logo box instead of being
+      // cropped to a circle, so wide wordmarks and the shared placeholder
+      // location icon both stay fully visible. The Ummah map logo is square
+      // and keeps the original circular avatar.
+      orgLogoFit: icon.fit,
+      orgLogoBackgroundColor: icon.backgroundColor,
     );
   }
 
@@ -1308,19 +1312,6 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
       if (center.id == id) return center;
     }
     return null;
-  }
-
-  /// The logo drawn in the location card: the selected center's own bundled
-  /// logo when it has one, otherwise the Ummah map logo. Centers that are still
-  /// on the shared placeholder marker keep the map logo, and prayer rooms and
-  /// halal food options do too because their `ICON_ASSET` values are small map
-  /// markers rather than logos.
-  String _selectedOrgLogo() {
-    final center = _selectedCenter();
-    if (center == null || center.icon.trim().isEmpty) {
-      return _defaultOrgLogoAsset;
-    }
-    return center.iconAsset;
   }
 
   Widget _buildLocationInfoCard() {
@@ -1362,7 +1353,7 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
       child: SafeArea(
         bottom: false,
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(width: 72),
             const SizedBox(width: 12),
@@ -1386,12 +1377,12 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
                 filterField: 'CATEGORY',
                 label: 'Category',
                 loadFilters: () async {
-                  final categories = <String>{
-                    ...ummahCampusResourceCategories(_resources),
-                    ...ummahCampusCenterCategories(_centers),
-                    ...ummahCampusFoodCategories(_food),
-                    ...ummahCampusPrayerCategories(_prayers),
-                  };
+                  final categories = ummahCampusFilterCategories(
+                    resources: _resources,
+                    centers: _centers,
+                    food: _food,
+                    prayers: _prayers,
+                  );
                   return categories.toList()..sort();
                 },
                 onDefinitionExpressionChanged: _onCategoryFilterChanged,
@@ -1409,6 +1400,7 @@ class _UmmahCampusMapState extends State<UmmahCampusMap> {
 
     return HamburgerMenu(
       title: 'Ummah Campus Map',
+      showBackButton: true,
       body: Scaffold(
         backgroundColor: colors.pageBackground,
         body: _loadFailed

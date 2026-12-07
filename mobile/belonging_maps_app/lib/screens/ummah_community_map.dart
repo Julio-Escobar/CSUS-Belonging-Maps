@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:arcgis_maps/arcgis_maps.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+import '/constants/community_layer_urls.dart';
 import '/constants/map_icon_config.dart';
 import '/widgets/map_zoom_controls.dart';
 import '/widgets/hamburger_menu.dart';
@@ -11,10 +11,12 @@ import '/widgets/location_info_card.dart';
 import '/widgets/current_location_buttons.dart';
 import '/widgets/map_search_bar.dart';
 import '/widgets/map_layers_button.dart';
+import '/services/community_map_bounds.dart';
 import '/services/community_map_search.dart';
 import '/services/current_location.dart';
 import '/services/map_icon_renderer.dart';
 import '/services/map_location_source.dart';
+import '/services/map_tap_target.dart';
 import '/widgets/map_location_browser.dart';
 import '/widgets/search_suggestion_list.dart';
 
@@ -47,6 +49,9 @@ class _UmmahCommunityMapState extends State<UmmahCommunityMap> {
   String? _selectedCategory;
   bool _showFullInfo = false;
   bool _showInfoCard = false;
+  double? _selectedLat;
+  double? _selectedLng;
+  String? _selectedIconAsset;
 
   final TextEditingController _searchController = TextEditingController();
   CommunityMapSearchResult _searchResult = CommunityMapSearchResult.none;
@@ -99,36 +104,33 @@ class _UmmahCommunityMapState extends State<UmmahCommunityMap> {
         latitude: 38.56091,
         longitude: -121.42405,
         scale: 10000,
-      );
+      )
+      ..maxExtent = communityMapMaxExtent();
 
     _ummahBusinessServicesLayer = FeatureLayer.withFeatureTable(
       ServiceFeatureTable.withUri(
-        Uri.parse(dotenv.env['UMMAH_BUSINESS_SERVICES_URL'] ?? ''),
+        Uri.parse(ummahBusinessServicesLayerUrl),
       ),
     )..isVisible = _showUmmahBusinessServices;
 
     _ummahCommunityServicesLayer = FeatureLayer.withFeatureTable(
       ServiceFeatureTable.withUri(
-        Uri.parse(dotenv.env['UMMAH_COMMUNITY_SERVICES_URL'] ?? ''),
+        Uri.parse(ummahCommunityServicesLayerUrl),
       ),
     )..isVisible = _showUmmahCommunityServices;
 
     _ummahHalalFoodsLayer = FeatureLayer.withFeatureTable(
-      ServiceFeatureTable.withUri(
-        Uri.parse(dotenv.env['UMMAH_HALAL_FOODS_URL'] ?? ''),
-      ),
+      ServiceFeatureTable.withUri(Uri.parse(ummahHalalFoodsLayerUrl)),
     )..isVisible = _showUmmahHalalFoods;
 
     _ummahReligiousCulturalLayer = FeatureLayer.withFeatureTable(
       ServiceFeatureTable.withUri(
-        Uri.parse(dotenv.env['UMMAH_RELIGIOUS_CULTURAL_URL'] ?? ''),
+        Uri.parse(ummahReligiousCulturalLayerUrl),
       ),
     )..isVisible = _showUmmahReligiousCultural;
 
     _ummahEducationLayer = FeatureLayer.withFeatureTable(
-      ServiceFeatureTable.withUri(
-        Uri.parse(dotenv.env['UMMAH_EDUCATION_URL'] ?? ''),
-      ),
+      ServiceFeatureTable.withUri(Uri.parse(ummahEducationLayerUrl)),
     )..isVisible = _showUmmahEducation;
 
     _layerEntries = [
@@ -182,36 +184,82 @@ class _UmmahCommunityMapState extends State<UmmahCommunityMap> {
   Future<void> _handleMapTap(Offset screenPoint) async {
     final results = await _mapController.identifyLayers(
       screenPoint: screenPoint,
-      tolerance: 15.0,
-      maximumResultsPerLayer: 1,
+      tolerance: mapIconTapTolerance(mapIconSize),
+      maximumResultsPerLayer: 5,
     );
 
-    Map<String, dynamic>? newAttributes;
-    String? newCategory;
-    Geometry? newGeometry;
+    if (!mounted) return;
 
-    for (final result in results) {
-      if (result.geoElements.isNotEmpty) {
-        final element = result.geoElements.first;
-        newAttributes = element.attributes;
-        newGeometry = element.geometry;
+    final candidates = <MapTapCandidate<VoidCallback>>[];
 
-        for (final entry in _layerEntries) {
-          if (identical(entry.layer, result.layerContent)) {
-            newCategory = entry.label;
-            break;
-          }
-        }
-        break;
+    // The enlarged icon of the selected location is drawn above the feature
+    // icons, so a tap on it keeps the card that is already open.
+    if (_selectedAttributes != null) {
+      final selectionResult = await _mapController.identifyGraphicsOverlay(
+        _selectionOverlay,
+        screenPoint: screenPoint,
+        tolerance: mapIconTapTolerance(selectedMapIconSize),
+        maximumResults: 1,
+      );
+
+      if (!mounted) return;
+
+      for (final graphic in selectionResult.graphics) {
+        final position = mapGeometryScreenPoint(
+          _mapController,
+          graphic.geometry,
+        );
+        if (position == null) continue;
+
+        candidates.add(
+          MapTapCandidate(
+            value: () {},
+            screenPoint: position,
+            tolerance: mapIconTapTolerance(selectedMapIconSize),
+          ),
+        );
       }
     }
 
-    if (!mounted) return;
-    if (newAttributes != null) {
-      _showLocation(newAttributes, newCategory, geometry: newGeometry);
-    } else {
-      _dismissLocationCard();
+    // Identify results follow the draw order of the operational layers
+    // (bottom-to-top), so they are reversed to keep candidates top-most first.
+    for (final result in results.reversed) {
+      final entry = _layerEntries
+          .where((entry) => identical(entry.layer, result.layerContent))
+          .firstOrNull;
+      if (entry == null) continue;
+
+      for (final element in result.geoElements) {
+        final attributes = element.attributes;
+        if (attributes.isEmpty) continue;
+
+        final position = mapGeometryScreenPoint(
+          _mapController,
+          element.geometry,
+        );
+        if (position == null) continue;
+
+        candidates.add(
+          MapTapCandidate(
+            value: () => _showLocation(
+              attributes,
+              entry.label,
+              geometry: element.geometry,
+            ),
+            screenPoint: position,
+            tolerance: mapIconTapTolerance(mapIconSize),
+          ),
+        );
+      }
     }
+
+    final onSelected = nearestMapTapCandidate(candidates, screenPoint);
+    if (onSelected == null) {
+      _dismissLocationCard();
+      return;
+    }
+
+    onSelected();
   }
 
   Future<void> _browseLocations() async {
@@ -245,9 +293,17 @@ class _UmmahCommunityMapState extends State<UmmahCommunityMap> {
       }
     }
 
+    final point = wgs84Point(geometry);
+    final iconAsset = iconConfig == null
+        ? null
+        : iconAssetPathForType(iconConfig, attributes[mapIconTypeField]);
+
     setState(() {
       _selectedAttributes = attributes;
       _selectedCategory = category;
+      _selectedLat = point?.y;
+      _selectedLng = point?.x;
+      _selectedIconAsset = iconAsset;
       _showFullInfo = false;
       _showInfoCard = isReplacingExistingCard;
     });
@@ -308,6 +364,9 @@ class _UmmahCommunityMapState extends State<UmmahCommunityMap> {
         setState(() {
           _selectedAttributes = null;
           _selectedCategory = null;
+          _selectedLat = null;
+          _selectedLng = null;
+          _selectedIconAsset = null;
           _showFullInfo = false;
         });
       },
@@ -339,11 +398,7 @@ class _UmmahCommunityMapState extends State<UmmahCommunityMap> {
   }
 
   Future<void> _getCurrentLocation() {
-    return showCurrentLocation(
-      _mapController,
-      _userOverlay,
-      context: context,
-    );
+    return showCurrentLocation(context, _mapController, _userOverlay);
   }
 
   Widget _buildTopMapControls() {
@@ -392,6 +447,9 @@ class _UmmahCommunityMapState extends State<UmmahCommunityMap> {
     final data = LocationInfoData.fromAttributes(
       _selectedAttributes,
       fallbackCategory: _selectedCategory,
+      locationLat: _selectedLat,
+      locationLng: _selectedLng,
+      orgLogo: _selectedIconAsset,
     );
 
     return LocationInfoCard(
@@ -433,6 +491,7 @@ class _UmmahCommunityMapState extends State<UmmahCommunityMap> {
   Widget build(BuildContext context) {
     return HamburgerMenu(
       title: 'Ummah Community Map',
+      showBackButton: true,
       body: Scaffold(
         body: Stack(
           children: [

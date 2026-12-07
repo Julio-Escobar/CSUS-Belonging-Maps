@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/accessibility_theme.dart';
+import '../widgets/hamburger_menu.dart';
 import '../widgets/map_selection_card.dart';
 import 'gender_neutral_bathrooms_map.dart';
 import 'lactation_rooms_map.dart';
@@ -74,15 +75,12 @@ class CampusMapsScreen extends StatelessWidget {
       color: colors.primary,
     );
 
-    return Scaffold(
-      backgroundColor: colors.pageBackground,
-      appBar: AppBar(
-        title: const Text(
-          'Campus Maps',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: SafeArea(
+    return HamburgerMenu(
+      title: 'Campus Maps',
+      currentDestination: MenuDestination.campusMaps,
+      body: Scaffold(
+        backgroundColor: colors.pageBackground,
+        body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           child: Column(
@@ -221,7 +219,6 @@ class CampusMapsScreen extends StatelessWidget {
                 label: 'SOMOS Campus Map',
                 subtitle: 'SOMOS Campus',
                 imagePath: 'assets/somoscampusmap.png',
-                logoPath: 'assets/somos_logo_temp.png',
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => SomosCampusMap()),
@@ -232,7 +229,6 @@ class CampusMapsScreen extends StatelessWidget {
                 label: 'Ummah Campus Map',
                 subtitle: 'Ummah Campus',
                 imagePath: 'assets/ummahcampusmap.png',
-                logoPath: 'assets/ummah_logo_temp.png',
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => UmmahCampusMap()),
@@ -243,7 +239,6 @@ class CampusMapsScreen extends StatelessWidget {
                 label: 'Ubuntu Campus Map',
                 subtitle: 'Ubuntu Campus',
                 imagePath: 'assets/ubuntucampusmap.png',
-                logoPath: 'assets/ubuntu_logo_temp.png',
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => UbuntuCampusMap()),
@@ -287,6 +282,7 @@ class CampusMapsScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

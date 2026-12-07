@@ -4,14 +4,19 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:arcgis_maps/arcgis_maps.dart';
 
+import '/constants/campus_map_urls.dart';
 import '/models/somos_campus_center.dart';
 import '/models/somos_campus_food.dart';
 import '/models/somos_campus_resource.dart';
 import '/services/accessibility_theme.dart';
+import '/services/campus_map_bounds.dart';
+import '/services/campus_map_card_logo.dart';
 import '/services/current_location.dart';
 import '/services/latine_art_locations.dart';
 import '/services/layer_search.dart';
+import '/services/map_camera.dart';
 import '/services/map_location_source.dart';
+import '/services/map_tap_target.dart';
 import '/services/somos_campus_centers.dart';
 import '/services/somos_campus_food.dart';
 import '/services/somos_campus_resources.dart';
@@ -24,18 +29,9 @@ import '/widgets/map_location_browser.dart';
 import '/widgets/map_search_bar.dart';
 import '/widgets/search_suggestion_list.dart';
 
-const String somosCampusBasemapUrl =
-    'https://vectortileservices5.arcgis.com/nXNRC1vdZsFxBgaG/arcgis/rest/services/CampusBasemapv3/VectorTileServer';
-const String _openStreetMapBasemapUrl =
-    'https://basemaps.arcgis.com/arcgis/rest/services/OpenStreetMap_v2/VectorTileServer';
-
-/// Label-only "Light Gray Reference" vector tile style (ArcGIS item
-/// a8416e7b45034be7b748071e10dde506, "LightGreyReferenceEdited"). Drawn above
-/// the campus basemap tiles but below the SOMOS markers so building names stay
-/// readable over the campus building footprints. The CampusBasemapv3 style has
-/// no label layers of its own, so this is what supplies the building names.
-const String somosCampusLabelsStyleUrl =
-    'https://www.arcgis.com/sharing/rest/content/items/a8416e7b45034be7b748071e10dde506/resources/styles/root.json';
+/// The SOMOS community logo, shown in a location card only when the location
+/// has no marker icon or number of its own.
+const String _defaultOrgLogoAsset = 'assets/somos_logo_temp.png';
 
 // The art pin matches the numbered SOMOS markers, which are drawn at 30 px and
 // enlarged to 42 px when selected (see `_markerSymbol`).
@@ -51,15 +47,23 @@ const double _selectedCenterIconSize = 56;
 // and enlarged to 42 px when selected (see `_markerSymbol`).
 const double _foodIconSize = 30;
 const double _selectedFoodIconSize = 42;
-const double _campusLatitude = 38.56091;
-const double _campusLongitude = -121.42405;
 const double _campusScale = 8000;
 
-// Padded campus bounds so the user cannot pan the campus completely away.
-const double _campusExtentXMin = -121.4315;
-const double _campusExtentYMin = 38.5495;
-const double _campusExtentXMax = -121.4105;
-const double _campusExtentYMax = 38.5690;
+/// The category filter options for the SOMOS campus map: the same sections the
+/// Browse locations list shows for the loaded datasets.
+Set<String> somosCampusFilterCategories({
+  required List<SomosCampusResource> resources,
+  required List<SomosCampusCenter> centers,
+  required List<SomosCampusFood> food,
+  required List<MapLocation> latineArtLocations,
+}) {
+  return <String>{
+    if (latineArtLocations.isNotEmpty) latineArtCategory,
+    if (food.isNotEmpty) latineFoodCategory,
+    if (centers.isNotEmpty) somosCampusCentersCategory,
+    if (resources.isNotEmpty) somosCampusResourcesCategory,
+  };
+}
 
 class SomosCampusMap extends StatefulWidget {
   const SomosCampusMap({super.key});
@@ -118,18 +122,21 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
     _resources,
     query: _searchQuery,
     categories: _selectedCategories,
+    browseCategory: somosCampusResourcesCategory,
   );
 
   List<SomosCampusCenter> get _visibleCenters => filterSomosCampusCenters(
     _centers,
     query: _searchQuery,
     categories: _selectedCategories,
+    browseCategory: somosCampusCentersCategory,
   );
 
   List<SomosCampusFood> get _visibleFood => filterSomosCampusFood(
     _food,
     query: _searchQuery,
     categories: _selectedCategories,
+    browseCategory: latineFoodCategory,
   );
 
   /// Suggestions for the current query: the bundled SOMOS resources and
@@ -192,36 +199,22 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
   void initState() {
     super.initState();
 
-    final openStreetMapLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(_openStreetMapBasemapUrl),
-    );
     final campusBasemapLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(somosCampusBasemapUrl),
+      Uri.parse(campusBasemapUrl),
     );
     final campusLabelsLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(somosCampusLabelsStyleUrl),
+      Uri.parse(campusLabelsStyleUrl),
     );
 
-    // The campus vector tiles draw on top of the global OpenStreetMap basemap.
-    _map =
-        ArcGISMap.withBasemap(
-            Basemap.withLayers(
-              baseLayers: [openStreetMapLayer, campusBasemapLayer],
-              referenceLayers: const [],
-            ),
-          )
-          ..initialViewpoint = Viewpoint.withLatLongScale(
-            latitude: _campusLatitude,
-            longitude: _campusLongitude,
-            scale: _campusScale,
-          )
-          ..maxExtent = Envelope.fromXY(
-            xMin: _campusExtentXMin,
-            yMin: _campusExtentYMin,
-            xMax: _campusExtentXMax,
-            yMax: _campusExtentYMax,
-            spatialReference: SpatialReference.wgs84,
-          );
+    // The OpenStreetMap streets basemap style supplies the surrounding city
+    // context; the campus vector tiles draw above it.
+    _map = ArcGISMap.withBasemapStyle(BasemapStyle.openStreets)
+      ..initialViewpoint = Viewpoint.withLatLongScale(
+        latitude: campusMapLatitude,
+        longitude: campusMapLongitude,
+        scale: _campusScale,
+      )
+      ..maxExtent = campusMapMaxExtent();
 
     // Start with a visible fallback marker while the art pin loads.
     _latineArtLayer =
@@ -236,17 +229,22 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
             )..outline = SimpleLineSymbol(color: Colors.white, width: 2),
           );
 
-    // The label tiles draw above the campus tiles but below the Latine art pins
-    // so the building names stay readable and the markers stay on top.
+    // The campus tiles draw above the basemap and the label tiles above them,
+    // while the Latine art pins stay on top of both.
+    _map.operationalLayers.add(campusBasemapLayer);
     _map.operationalLayers.add(campusLabelsLayer);
     _map.operationalLayers.add(_latineArtLayer);
 
     _mapController = ArcGISMapView.createController()..arcGISMap = _map;
+    // Overlays draw bottom-to-top: later entries render above earlier ones.
+    // The centers are added last (below only the enlarged selection icon) so
+    // they are the top layer of location icons. Tapping relies on the SDK's
+    // top-to-bottom identify results to break ties in the centers' favour.
     _mapController.graphicsOverlays.addAll([
       _userOverlay,
-      _centersOverlay,
       _foodOverlay,
       _resourcesOverlay,
+      _centersOverlay,
       _selectionOverlay,
     ]);
     unawaited(_applyLatineArtIcon());
@@ -622,7 +620,9 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
   }
 
   /// Draws the campus centers with the shared placeholder pin. They live in
-  /// their own overlay so they stay separate from the numbered resource icons.
+  /// their own overlay so they stay separate from the numbered resource icons,
+  /// and it is added after the other marker overlays so the centers are the top
+  /// layer of location icons.
   void _renderCenterMarkers() {
     _centersOverlay.graphics.clear();
 
@@ -774,80 +774,108 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
     if (_isLoading || _loadFailed) return;
 
     try {
-      final result = await _mapController.identifyGraphicsOverlay(
-        _resourcesOverlay,
-        screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
-      );
-
-      if (!mounted) return;
-
-      // Numbered SOMOS markers are drawn in an overlay, so they take precedence
-      // over the Latine art locations drawn underneath them.
-      final graphic = result.graphics.firstOrNull;
-      final attributes = graphic?.attributes;
-      if (graphic != null && attributes != null && attributes.isNotEmpty) {
-        _selectResource(graphic, attributes);
-        return;
-      }
-
-      // The campus centers sit just below the numbered markers and above the
-      // Latine art locations.
-      final centerResult = await _mapController.identifyGraphicsOverlay(
+      final overlays = [
         _centersOverlay,
-        screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
-      );
-
-      if (!mounted) return;
-
-      final centerGraphic = centerResult.graphics.firstOrNull;
-      final centerAttributes = centerGraphic?.attributes;
-      if (centerGraphic != null &&
-          centerAttributes != null &&
-          centerAttributes.isNotEmpty) {
-        _selectCenter(centerGraphic, centerAttributes);
-        return;
-      }
-
-      // The Latine food icons sit below the numbered markers and the campus
-      // centers, and above the art locations.
-      final foodResult = await _mapController.identifyGraphicsOverlay(
         _foodOverlay,
+        _resourcesOverlay,
+        _selectionOverlay,
+      ];
+
+      // A single generous search radius finds every icon near the tap; each
+      // result is then limited by the size of its own drawn symbol below.
+      final overlayResults = await _mapController.identifyGraphicsOverlays(
         screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
+        tolerance: mapOverlaysTapSearchTolerance(overlays),
+        // No cap: the nearest icon must win even in a dense cluster.
+        maximumResultsPerOverlay: null,
       );
 
       if (!mounted) return;
 
-      final foodGraphic = foodResult.graphics.firstOrNull;
-      final foodAttributes = foodGraphic?.attributes;
-      if (foodGraphic != null &&
-          foodAttributes != null &&
-          foodAttributes.isNotEmpty) {
-        _selectFood(foodGraphic, foodAttributes);
-        return;
+      // Results are returned top-most first, which is also the order used to
+      // break ties between icons that share a location.
+      final candidates = <MapTapCandidate<VoidCallback>>[];
+
+      for (final result in overlayResults) {
+        final overlay = result.graphicsOverlay;
+        if (!overlays.contains(overlay)) continue;
+        final isSelection = identical(overlay, _selectionOverlay);
+
+        for (final graphic in result.graphics) {
+          final attributes = graphic.attributes;
+          if (!isSelection && attributes.isEmpty) continue;
+
+          final position = mapGeometryScreenPoint(
+            _mapController,
+            graphic.geometry,
+          );
+          if (position == null) continue;
+
+          final VoidCallback? onSelected;
+          if (isSelection) {
+            // The card for the enlarged icon is already open; tapping it still
+            // recenters the camera on the location.
+            onSelected = () =>
+                centerMapOnLocation(_mapController, graphic.geometry);
+          } else if (identical(overlay, _resourcesOverlay)) {
+            onSelected = () => _selectResource(graphic, attributes);
+          } else if (identical(overlay, _foodOverlay)) {
+            onSelected = () => _selectFood(graphic, attributes);
+          } else if (identical(overlay, _centersOverlay)) {
+            onSelected = () => _selectCenter(graphic, attributes);
+          } else {
+            onSelected = null;
+          }
+          if (onSelected == null) continue;
+
+          candidates.add(
+            MapTapCandidate(
+              value: onSelected,
+              screenPoint: position,
+              tolerance: mapSymbolTapTolerance(graphic.symbol),
+            ),
+          );
+        }
       }
 
+      // Latine art pins are drawn in an operational layer below the overlays,
+      // so they are added last; nearest distance still wins.
       final artResult = await _mapController.identifyLayer(
         _latineArtLayer,
         screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
+        tolerance: mapIconTapTolerance(_latineArtIconSize),
+        maximumResults: 5,
       );
 
       if (!mounted) return;
 
-      final artElement = artResult.geoElements.firstOrNull;
-      if (artElement == null || artElement.attributes.isEmpty) {
+      for (final element in artResult.geoElements) {
+        final attributes = element.attributes;
+        if (attributes.isEmpty) continue;
+
+        final position = mapGeometryScreenPoint(
+          _mapController,
+          element.geometry,
+        );
+        if (position == null) continue;
+
+        candidates.add(
+          MapTapCandidate(
+            value: () =>
+                unawaited(_showLatineArtOnMap(attributes, element.geometry)),
+            screenPoint: position,
+            tolerance: mapIconTapTolerance(_latineArtIconSize),
+          ),
+        );
+      }
+
+      final onSelected = nearestMapTapCandidate(candidates, screenPoint);
+      if (onSelected == null) {
         _dismissLocationCard();
         return;
       }
 
-      await _showLatineArtOnMap(artElement.attributes, artElement.geometry);
+      onSelected();
     } catch (error) {
       debugPrint('Failed to identify a SOMOS campus resource: $error');
     }
@@ -875,6 +903,8 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
         ),
       );
     }
+
+    centerMapOnLocation(_mapController, graphic.geometry);
   }
 
   /// Shows the info card for a tapped campus center and enlarges its marker.
@@ -903,6 +933,8 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
         ),
       ),
     );
+
+    centerMapOnLocation(_mapController, graphic.geometry);
   }
 
   /// Shows the info card for a tapped Latine food option and enlarges its icon.
@@ -928,6 +960,8 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
         ),
       ),
     );
+
+    centerMapOnLocation(_mapController, graphic.geometry);
   }
 
   /// Shows the info card for a Latine art location, draws the enlarged pin over
@@ -981,11 +1015,7 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
   }
 
   Future<void> _getCurrentLocation() {
-    return showCurrentLocation(
-      _mapController,
-      _userOverlay,
-      context: context,
-    );
+    return showCurrentLocation(context, _mapController, _userOverlay);
   }
 
   Future<void> _browseLocations() async {
@@ -1007,7 +1037,7 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
 
     final location = await showMapLocationBrowser(context, [
       MapLocationSource(
-        name: 'Campus locations',
+        name: somosCampusResourcesCategory,
         loadPage: (offset) async {
           final locations = visibleResources
               .skip(offset)
@@ -1042,7 +1072,7 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
         ),
       if (visibleCenters.isNotEmpty)
         MapLocationSource(
-          name: 'Campus Centers',
+          name: somosCampusCentersCategory,
           loadPage: (offset) async {
             final locations = visibleCenters
                 .skip(offset)
@@ -1303,27 +1333,48 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
 
   LocationInfoData _buildLocationInfoData() {
     final attributes = _selectedAttributes;
-    final resourceName = _cleanField(attributes?['NAME']);
-    final imageAsset = _cleanField(attributes?['IMAGE_ASSET']);
 
-    return LocationInfoData(
-      cardTitle: resourceName.isNotEmpty
-          ? resourceName
-          : 'SOMOS Campus Resource',
-      address: _cleanField(attributes?['ADDRESS']),
-      category: _cleanField(attributes?['CATEGORY']),
-      type: _cleanField(attributes?['TYPE']),
-      website: _cleanField(attributes?['WEBSITE']),
-      phone: _cleanField(attributes?['PHONE']),
-      email: _cleanField(attributes?['EMAIL']),
-      description: _cleanField(attributes?['DESCRIPTION']),
-      imageUrl: null,
-      imageAsset: imageAsset.isEmpty ? null : imageAsset,
-      socialLinks: const {},
+    // Centers show the same icon as their map marker beside the card title;
+    // every other location uses the icon drawn for its marker.
+    final center = _selectedCenter();
+    final icon = campusMapCardLogo(
+      centerIconAsset: center?.iconAsset,
+      mapLogoAsset: _defaultOrgLogoAsset,
+      centerBackgroundColor: _centerBackgroundColor(center?.background),
+      overrideAsset: _selectedIsLatineArt ? latineArtIconAsset : null,
+      iconAsset: center == null ? _cleanField(attributes?['ICON_ASSET']) : null,
+      resourceNumber: center == null
+          ? _cleanField(attributes?['NUMBER'])
+          : null,
+      markerColor: _markerColor,
+    );
+
+    return LocationInfoData.fromAttributes(
+      attributes,
+      fallbackTitle: 'SOMOS Campus Resource',
       locationLat: _selectedLat,
       locationLng: _selectedLng,
-      orgLogo: 'assets/somos_logo_temp.png',
+      orgLogo: icon.asset,
+      orgLogoLabel: icon.label,
+      // Center icons are fitted inside the card's logo box instead of being
+      // cropped to a circle, so wide wordmarks and the shared placeholder
+      // location icon both stay fully visible. The SOMOS map logo is square
+      // and keeps the original circular avatar.
+      orgLogoFit: icon.fit,
+      orgLogoBackgroundColor: icon.backgroundColor,
     );
+  }
+
+  /// The campus center the card is describing, or null when another kind of
+  /// SOMOS location (a numbered resource, a Latine food option, or a Latine art
+  /// location) is selected.
+  SomosCampusCenter? _selectedCenter() {
+    final id = _cleanField(_selectedAttributes?['ID']);
+    if (id.isEmpty) return null;
+    for (final center in _centers) {
+      if (center.id == id) return center;
+    }
+    return null;
   }
 
   Widget _buildLocationInfoCard() {
@@ -1331,9 +1382,7 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
 
     return LocationInfoCard(
       data: data,
-      // Latine art cards are a fixed summary, so they never expand.
-      showFullInfo: _selectedIsLatineArt ? false : _showFullInfo,
-      summaryOnly: _selectedIsLatineArt,
+      showFullInfo: _showFullInfo,
       onClose: _dismissLocationCard,
       onShowMore: () {
         setState(() {
@@ -1369,7 +1418,7 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
       child: SafeArea(
         bottom: false,
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(width: 72),
             const SizedBox(width: 12),
@@ -1382,7 +1431,8 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
             ),
             if (_resources.isNotEmpty ||
                 _centers.isNotEmpty ||
-                _food.isNotEmpty) ...[
+                _food.isNotEmpty ||
+                _latineArtLocations.isNotEmpty) ...[
               const SizedBox(width: 12),
               MapFilterButton(
                 key: ValueKey<int>(
@@ -1392,12 +1442,12 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
                 filterField: 'CATEGORY',
                 label: 'Category',
                 loadFilters: () async {
-                  final categories = <String>{
-                    ...somosCampusResourceCategories(_resources),
-                    ...somosCampusCenterCategories(_centers),
-                    ...somosCampusFoodCategories(_food),
-                    latineArtCategory,
-                  };
+                  final categories = somosCampusFilterCategories(
+                    resources: _resources,
+                    centers: _centers,
+                    food: _food,
+                    latineArtLocations: _latineArtLocations,
+                  );
                   return categories.toList()..sort();
                 },
                 onDefinitionExpressionChanged: _onCategoryFilterChanged,
@@ -1415,6 +1465,7 @@ class _SomosCampusMapState extends State<SomosCampusMap> {
 
     return HamburgerMenu(
       title: 'SOMOS Campus Map',
+      showBackButton: true,
       body: Scaffold(
         backgroundColor: colors.pageBackground,
         body: _loadFailed

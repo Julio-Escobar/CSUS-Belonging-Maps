@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:arcgis_maps/arcgis_maps.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+import '/constants/community_layer_urls.dart';
 import '/constants/map_icon_config.dart';
 import '/widgets/map_zoom_controls.dart';
 import '/widgets/hamburger_menu.dart';
@@ -11,10 +11,12 @@ import '/widgets/location_info_card.dart';
 import '/widgets/current_location_buttons.dart';
 import '/widgets/map_search_bar.dart';
 import '/widgets/map_layers_button.dart';
+import '/services/community_map_bounds.dart';
 import '/services/community_map_search.dart';
 import '/services/current_location.dart';
 import '/services/map_icon_renderer.dart';
 import '/services/map_location_source.dart';
+import '/services/map_tap_target.dart';
 import '/widgets/map_location_browser.dart';
 import '/widgets/search_suggestion_list.dart';
 
@@ -45,6 +47,9 @@ class _UbuntuCommunityMapState extends State<UbuntuCommunityMap> {
   String? _selectedCategory;
   bool _showFullInfo = false;
   bool _showInfoCard = false;
+  double? _selectedLat;
+  double? _selectedLng;
+  String? _selectedIconAsset;
 
   final TextEditingController _searchController = TextEditingController();
   CommunityMapSearchResult _searchResult = CommunityMapSearchResult.none;
@@ -100,30 +105,25 @@ class _UbuntuCommunityMapState extends State<UbuntuCommunityMap> {
         latitude: 38.56091,
         longitude: -121.42405,
         scale: 10000,
-      );
+      )
+      ..maxExtent = communityMapMaxExtent();
 
     _ubuntuBusinessesLayer = FeatureLayer.withFeatureTable(
-      ServiceFeatureTable.withUri(
-        Uri.parse(dotenv.env['UBUNTU_BUSINESSES_URL'] ?? ''),
-      ),
+      ServiceFeatureTable.withUri(Uri.parse(ubuntuBusinessesLayerUrl)),
     )..isVisible = _showUbuntuBusinesses;
 
     _ubuntuCommunityServicesLayer = FeatureLayer.withFeatureTable(
       ServiceFeatureTable.withUri(
-        Uri.parse(dotenv.env['UBUNTU_COMMUNITY_SERVICES_URL'] ?? ''),
+        Uri.parse(ubuntuCommunityServicesLayerUrl),
       ),
     )..isVisible = _showUbuntuCommunityServices;
 
     _ubuntuReligiousLayer = FeatureLayer.withFeatureTable(
-      ServiceFeatureTable.withUri(
-        Uri.parse(dotenv.env['UBUNTU_RELIGIOUS_URL'] ?? ''),
-      ),
+      ServiceFeatureTable.withUri(Uri.parse(ubuntuReligiousLayerUrl)),
     )..isVisible = _showUbuntuReligious;
 
     _ubuntuEducationLayer = FeatureLayer.withFeatureTable(
-      ServiceFeatureTable.withUri(
-        Uri.parse(dotenv.env['UBUNTU_EDUCATION_URL'] ?? ''),
-      ),
+      ServiceFeatureTable.withUri(Uri.parse(ubuntuEducationLayerUrl)),
     )..isVisible = _showUbuntuEducation;
 
     _layerEntries = [
@@ -171,66 +171,84 @@ class _UbuntuCommunityMapState extends State<UbuntuCommunityMap> {
   Future<void> _handleMapTap(Offset screenPoint) async {
     final results = await _mapController.identifyLayers(
       screenPoint: screenPoint,
-      tolerance: 15.0,
-      maximumResultsPerLayer: 1,
+      tolerance: mapIconTapTolerance(mapIconSize),
+      maximumResultsPerLayer: 5,
     );
 
-    Map<String, dynamic>? newAttributes;
-    String? newCategory;
-    Geometry? newGeometry;
-    LayerIconConfig? newIconConfig;
+    if (!mounted) return;
 
-    for (final result in results) {
-      if (result.geoElements.isNotEmpty) {
-        final element = result.geoElements.first;
-        newAttributes = element.attributes;
-        newGeometry = element.geometry;
+    final candidates = <MapTapCandidate<VoidCallback>>[];
 
-        for (final entry in _layerEntries) {
-          if (identical(entry.layer, result.layerContent)) {
-            newCategory = entry.label;
-            newIconConfig = _layerConfigs[entry.layer];
-            break;
-          }
-        }
-        break;
-      }
-    }
+    // The enlarged icon of the selected location is drawn above the feature
+    // icons, so a tap on it keeps the card that is already open.
+    if (_selectedAttributes != null) {
+      final selectionResult = await _mapController.identifyGraphicsOverlay(
+        _selectionOverlay,
+        screenPoint: screenPoint,
+        tolerance: mapIconTapTolerance(selectedMapIconSize),
+        maximumResults: 1,
+      );
 
-    if (newAttributes != null) {
-      final bool isReplacingExistingCard = _selectedAttributes != null;
+      if (!mounted) return;
 
-      setState(() {
-        _selectedAttributes = newAttributes;
-        _selectedCategory = newCategory;
-        _showFullInfo = false;
-        _showInfoCard = isReplacingExistingCard;
-      });
+      for (final graphic in selectionResult.graphics) {
+        final position = mapGeometryScreenPoint(
+          _mapController,
+          graphic.geometry,
+        );
+        if (position == null) continue;
 
-      if (!isReplacingExistingCard) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _selectedAttributes == null) return;
-
-          setState(() {
-            _showInfoCard = true;
-          });
-        });
-      }
-
-      if (newIconConfig != null) {
-        await showSelectedFeature(
-          mapController: _mapController,
-          selectionOverlay: _selectionOverlay,
-          geometry: newGeometry,
-          iconAssetPath: iconAssetPathForType(
-            newIconConfig,
-            newAttributes[mapIconTypeField],
+        candidates.add(
+          MapTapCandidate(
+            value: () {},
+            screenPoint: position,
+            tolerance: mapIconTapTolerance(selectedMapIconSize),
           ),
         );
       }
-    } else {
-      _dismissLocationCard();
     }
+
+    // Identify results follow the draw order of the operational layers
+    // (bottom-to-top), so they are reversed to keep candidates top-most first.
+    for (final result in results.reversed) {
+      final entry = _layerEntries
+          .where((entry) => identical(entry.layer, result.layerContent))
+          .firstOrNull;
+      if (entry == null) continue;
+
+      for (final element in result.geoElements) {
+        final attributes = element.attributes;
+        if (attributes.isEmpty) continue;
+
+        final position = mapGeometryScreenPoint(
+          _mapController,
+          element.geometry,
+        );
+        if (position == null) continue;
+
+        candidates.add(
+          MapTapCandidate(
+            value: () => unawaited(
+              _showLocation(
+                attributes,
+                entry.label,
+                geometry: element.geometry,
+              ),
+            ),
+            screenPoint: position,
+            tolerance: mapIconTapTolerance(mapIconSize),
+          ),
+        );
+      }
+    }
+
+    final onSelected = nearestMapTapCandidate(candidates, screenPoint);
+    if (onSelected == null) {
+      _dismissLocationCard();
+      return;
+    }
+
+    onSelected();
   }
 
   Future<void> _zoomIn() async {
@@ -260,6 +278,9 @@ class _UbuntuCommunityMapState extends State<UbuntuCommunityMap> {
       setState(() {
         _selectedAttributes = null;
         _selectedCategory = null;
+        _selectedLat = null;
+        _selectedLng = null;
+        _selectedIconAsset = null;
         _showFullInfo = false;
       });
     });
@@ -278,11 +299,7 @@ class _UbuntuCommunityMapState extends State<UbuntuCommunityMap> {
   }
 
   Future<void> _getCurrentLocation() {
-    return showCurrentLocation(
-      _mapController,
-      _userOverlay,
-      context: context,
-    );
+    return showCurrentLocation(context, _mapController, _userOverlay);
   }
 
   Future<void> _browseLocations() async {
@@ -324,9 +341,17 @@ class _UbuntuCommunityMapState extends State<UbuntuCommunityMap> {
     }
 
     final replacing = _selectedAttributes != null;
+    final point = wgs84Point(geometry);
+    final iconAsset = iconConfig == null
+        ? null
+        : iconAssetPathForType(iconConfig, attributes[mapIconTypeField]);
+
     setState(() {
       _selectedAttributes = attributes;
       _selectedCategory = category;
+      _selectedLat = point?.y;
+      _selectedLng = point?.x;
+      _selectedIconAsset = iconAsset;
       _showFullInfo = false;
       _showInfoCard = replacing;
     });
@@ -397,6 +422,9 @@ class _UbuntuCommunityMapState extends State<UbuntuCommunityMap> {
     final data = LocationInfoData.fromAttributes(
       _selectedAttributes,
       fallbackCategory: _selectedCategory,
+      locationLat: _selectedLat,
+      locationLng: _selectedLng,
+      orgLogo: _selectedIconAsset,
     );
 
     return LocationInfoCard(
@@ -432,6 +460,8 @@ class _UbuntuCommunityMapState extends State<UbuntuCommunityMap> {
   @override
   Widget build(BuildContext context) {
     return HamburgerMenu(
+      title: 'Ubuntu Community Map',
+      showBackButton: true,
       body: Scaffold(
         body: Stack(
           children: [
@@ -461,3 +491,4 @@ class _UbuntuCommunityMapState extends State<UbuntuCommunityMap> {
     );
   }
 }
+// no changes in code, only for testing and Maintenance manual writing purposes.

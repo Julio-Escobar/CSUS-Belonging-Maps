@@ -103,7 +103,7 @@ void main() {
       AuthService.isAdmin = false;
       AuthService.username = null;
       final client = MockClient(
-        (_) async => http.Response('{"role":"Admin"}', 200),
+        (_) async => http.Response('{"role":"Admin","token":"test-token"}', 200),
       );
 
       await AuthService.login('admin', _current, client: client);

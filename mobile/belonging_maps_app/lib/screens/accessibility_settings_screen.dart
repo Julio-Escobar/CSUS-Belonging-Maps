@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../services/accessibility_settings.dart';
 import '../services/accessibility_theme.dart';
+import '../widgets/hamburger_menu.dart';
 
 class AccessibilitySettingsScreen extends StatelessWidget {
   const AccessibilitySettingsScreen({super.key});
@@ -21,10 +22,12 @@ class AccessibilitySettingsScreen extends StatelessWidget {
       if (mediaQuery.disableAnimations) 'Reduced motion',
     ];
 
-    return Scaffold(
-      backgroundColor: colors.pageBackground,
-      appBar: AppBar(title: const Text('Accessibility Settings')),
-      body: ListView(
+    return HamburgerMenu(
+      title: 'Accessibility Settings',
+      currentDestination: MenuDestination.accessibilitySettings,
+      body: Scaffold(
+        backgroundColor: colors.pageBackground,
+        body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Semantics(
@@ -93,7 +96,10 @@ class AccessibilitySettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Belonging Maps works with Android TalkBack and iOS VoiceOver throughout the app. Turn screen readers on in your device\'s Accessibility settings; they are not controlled here.',
+                    // No platform names here: Apple rejects apps that mention
+                    // other platforms (App Review 2.3.10). The per-platform
+                    // steps below come from _screenReaderGuidance().
+                    'Belonging Maps works with your device\'s screen reader throughout the app. Turn it on in your device\'s Accessibility settings; it is not controlled here.',
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -123,6 +129,7 @@ class AccessibilitySettingsScreen extends StatelessWidget {
             onPressed: () => controller.reset(),
           ),
         ],
+      ),
       ),
     );
   }

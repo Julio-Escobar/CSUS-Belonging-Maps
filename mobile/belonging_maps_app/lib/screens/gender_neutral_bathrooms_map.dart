@@ -1,9 +1,16 @@
 import 'package:arcgis_maps/arcgis_maps.dart';
 import 'package:flutter/material.dart';
 
+import '/constants/campus_map_urls.dart';
 import '/models/location_attributes.dart';
 import '/services/accessibility_theme.dart';
+import '/services/campus_map_bounds.dart';
+import '/services/current_location.dart';
+import '/services/map_location_source.dart';
+import '/services/map_tap_target.dart';
+import '/widgets/current_location_buttons.dart';
 import '/widgets/gender_neutral_bathroom_info_card.dart';
+import '/widgets/map_location_browser.dart';
 import '/widgets/map_zoom_controls.dart';
 
 /// Point locations of gender neutral bathrooms across the Sacramento State
@@ -16,22 +23,6 @@ const String genderNeutralBathroomsLayerUrl =
 const String genderNeutralBathroomsBuildingsLayerUrl =
     'https://services5.arcgis.com/nXNRC1vdZsFxBgaG/arcgis/rest/services/BuildingsV2/FeatureServer/0';
 
-/// Sacramento State campus vector basemap, drawn above the world basemap so
-/// campus buildings and walking paths stay legible at close zoom levels.
-const String campusBasemapUrl =
-    'https://vectortileservices5.arcgis.com/nXNRC1vdZsFxBgaG/arcgis/rest/services/CampusBasemapv3/VectorTileServer';
-
-/// Esri world vector basemap that supplies the surrounding city context.
-const String worldBasemapUrl =
-    'https://basemaps.arcgis.com/arcgis/rest/services/World_Basemap_v2/VectorTileServer';
-
-/// Label-only "Light Gray Reference" vector tile style (ArcGIS item
-/// a8416e7b45034be7b748071e10dde506, "LightGreyReferenceEdited") applied to
-/// the world basemap. Drawn between the building footprints and the restroom
-/// markers so building names stay readable over the campus basemap tiles.
-const String campusLabelsStyleUrl =
-    'https://www.arcgis.com/sharing/rest/content/items/a8416e7b45034be7b748071e10dde506/resources/styles/root.json';
-
 /// Bundled gender neutral restroom pictogram used for the point markers.
 const String genderNeutralBathroomIconAsset =
     'assets/map_icons/general/GenderNeutralBathroom.png';
@@ -40,16 +31,30 @@ const double _restroomIconSize = 28;
 const double _selectedRestroomIconScale = 1.6;
 const double _selectedRestroomIconSize =
     _restroomIconSize * _selectedRestroomIconScale;
-const double _campusLatitude = 38.56091;
-const double _campusLongitude = -121.42405;
 const double _campusScale = 10000;
 
-// Padded bounds around the restroom points and highlighted buildings. These
-// keep the user from panning the campus completely out of view.
-const double _campusExtentXMin = -121.4315;
-const double _campusExtentYMin = 38.5495;
-const double _campusExtentXMax = -121.4105;
-const double _campusExtentYMax = 38.5690;
+/// Title shown for a restroom in the browse locations list.
+///
+/// The restroom layer has no name field, so the building name doubles as the
+/// location name the way [locationTitleFromAttributes] does on other maps.
+String genderNeutralBathroomListingName(Map<String, dynamic> attributes) {
+  final buildingName = cleanLocationAttribute(attributes['BuildingName']);
+  return buildingName.isEmpty ? 'Gender Neutral Bathroom' : buildingName;
+}
+
+/// Subtitle shown under [genderNeutralBathroomListingName] in the browse list.
+///
+/// Restrooms in the same building are only distinguished by floor and location
+/// details, so both are shown when the layer records them.
+String genderNeutralBathroomListingCategory(Map<String, dynamic> attributes) {
+  final floor = cleanLocationAttribute(attributes['Floor']);
+  final details = cleanLocationAttribute(attributes['LocationDetails']);
+  final parts = [
+    if (floor.isNotEmpty) 'Floor $floor',
+    if (details.isNotEmpty) details,
+  ];
+  return parts.isEmpty ? 'Gender neutral bathroom' : parts.join(' • ');
+}
 
 class GenderNeutralBathroomsMap extends StatefulWidget {
   const GenderNeutralBathroomsMap({super.key});
@@ -66,6 +71,7 @@ class _GenderNeutralBathroomsMapState extends State<GenderNeutralBathroomsMap> {
   late final FeatureLayer _restroomLayer;
 
   Map<String, dynamic>? _selectedAttributes;
+  final GraphicsOverlay _userOverlay = GraphicsOverlay();
   final GraphicsOverlay _selectionOverlay = GraphicsOverlay();
   ArcGISImage? _restroomIconImage;
   bool _isLoading = true;
@@ -75,9 +81,6 @@ class _GenderNeutralBathroomsMapState extends State<GenderNeutralBathroomsMap> {
   void initState() {
     super.initState();
 
-    final worldBasemapLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(worldBasemapUrl),
-    );
     final campusBasemapLayer = ArcGISVectorTiledLayer.withUri(
       Uri.parse(campusBasemapUrl),
     );
@@ -85,26 +88,15 @@ class _GenderNeutralBathroomsMapState extends State<GenderNeutralBathroomsMap> {
       Uri.parse(campusLabelsStyleUrl),
     );
 
-    // The campus vector tiles draw on top of the global world basemap.
-    _map =
-        ArcGISMap.withBasemap(
-            Basemap.withLayers(
-              baseLayers: [worldBasemapLayer, campusBasemapLayer],
-              referenceLayers: const [],
-            ),
-          )
-          ..initialViewpoint = Viewpoint.withLatLongScale(
-            latitude: _campusLatitude,
-            longitude: _campusLongitude,
-            scale: _campusScale,
-          )
-          ..maxExtent = Envelope.fromXY(
-            xMin: _campusExtentXMin,
-            yMin: _campusExtentYMin,
-            xMax: _campusExtentXMax,
-            yMax: _campusExtentYMax,
-            spatialReference: SpatialReference.wgs84,
-          );
+    // The OpenStreetMap streets basemap style supplies the surrounding city
+    // context; the campus vector tiles draw above it.
+    _map = ArcGISMap.withBasemapStyle(BasemapStyle.openStreets)
+      ..initialViewpoint = Viewpoint.withLatLongScale(
+        latitude: campusMapLatitude,
+        longitude: campusMapLongitude,
+        scale: _campusScale,
+      )
+      ..maxExtent = campusMapMaxExtent();
 
     _buildingsLayer =
         FeatureLayer.withFeatureTable(
@@ -138,14 +130,15 @@ class _GenderNeutralBathroomsMapState extends State<GenderNeutralBathroomsMap> {
             )..outline = SimpleLineSymbol(color: Colors.white, width: 2),
           );
 
+    // The campus tiles draw above the basemap, then the highlighted building
+    // footprints and their labels, with the restroom markers on top.
+    _map.operationalLayers.add(campusBasemapLayer);
     _map.operationalLayers.add(_buildingsLayer);
-    // The label tiles draw above the footprints but below the restroom markers
-    // so building names stay readable and the markers stay on top.
     _map.operationalLayers.add(campusLabelsLayer);
     _map.operationalLayers.add(_restroomLayer);
 
     _mapController = ArcGISMapView.createController()..arcGISMap = _map;
-    _mapController.graphicsOverlays.add(_selectionOverlay);
+    _mapController.graphicsOverlays.addAll([_userOverlay, _selectionOverlay]);
     _applyRestroomIcon();
     _loadMapData();
   }
@@ -191,6 +184,48 @@ class _GenderNeutralBathroomsMapState extends State<GenderNeutralBathroomsMap> {
     _selectionOverlay.graphics.add(Graphic(geometry: geometry, symbol: symbol));
   }
 
+  /// Selects a restroom chosen from the browse locations sheet: shows its
+  /// details card and zooms the map in on the marker.
+  void _selectRestroom(MapLocation location) {
+    setState(() => _selectedAttributes = location.attributes);
+    _showSelectedRestroomIcon(location.geometry);
+    final geometry = location.geometry;
+    if (geometry is ArcGISPoint) {
+      _mapController.setViewpointCenter(geometry, scale: 5000);
+    }
+  }
+
+  /// Opens the browse locations sheet for the restroom layer.
+  Future<void> _browseBathrooms() async {
+    final featureSource = arcGisLocationSource(
+      name: 'Gender Neutral Bathrooms',
+      layer: _restroomLayer,
+    );
+    final source = MapLocationSource(
+      name: 'Gender Neutral Bathrooms',
+      loadPage: (offset) async {
+        final page = await featureSource.loadPage(offset);
+        return MapLocationPage(
+          page.locations
+              .map(
+                (location) => MapLocation(
+                  name: genderNeutralBathroomListingName(location.attributes),
+                  category: genderNeutralBathroomListingCategory(
+                    location.attributes,
+                  ),
+                  attributes: location.attributes,
+                  geometry: location.geometry,
+                ),
+              )
+              .toList(growable: false),
+          hasMore: page.hasMore,
+        );
+      },
+    );
+    final location = await showMapLocationBrowser(context, [source]);
+    if (mounted && location != null) _selectRestroom(location);
+  }
+
   /// Loads the map and both feature layers. A failure puts the screen into an
   /// error state where the user can retry or return to the directory.
   Future<void> _loadMapData({bool retry = false}) async {
@@ -225,21 +260,39 @@ class _GenderNeutralBathroomsMapState extends State<GenderNeutralBathroomsMap> {
     final result = await _mapController.identifyLayer(
       _restroomLayer,
       screenPoint: screenPoint,
-      tolerance: 20.0,
-      maximumResults: 1,
+      tolerance: mapIconTapTolerance(_selectedRestroomIconSize),
+      maximumResults: 5,
     );
 
     if (!mounted) return;
 
-    final geoElement = result.geoElements.firstOrNull;
-    if (geoElement?.attributes == null) {
+    final candidates = <MapTapCandidate<VoidCallback>>[];
+    for (final element in result.geoElements) {
+      final attributes = element.attributes;
+      if (attributes.isEmpty) continue;
+
+      final position = mapGeometryScreenPoint(_mapController, element.geometry);
+      if (position == null) continue;
+
+      candidates.add(
+        MapTapCandidate(
+          value: () {
+            setState(() => _selectedAttributes = attributes);
+            _showSelectedRestroomIcon(element.geometry);
+          },
+          screenPoint: position,
+          tolerance: mapIconTapTolerance(_selectedRestroomIconSize),
+        ),
+      );
+    }
+
+    final onSelected = nearestMapTapCandidate(candidates, screenPoint);
+    if (onSelected == null) {
       _dismissLocationCard();
       return;
     }
 
-    final element = geoElement!;
-    setState(() => _selectedAttributes = element.attributes);
-    _showSelectedRestroomIcon(element.geometry);
+    onSelected();
   }
 
   void _dismissLocationCard() {
@@ -258,6 +311,10 @@ class _GenderNeutralBathroomsMapState extends State<GenderNeutralBathroomsMap> {
     final currentScale = _mapController.scale;
     if (currentScale.isNaN) return;
     await _mapController.setViewpointScale(currentScale * 2);
+  }
+
+  Future<void> _getCurrentLocation() {
+    return showCurrentLocation(context, _mapController, _userOverlay);
   }
 
   String get _selectedBuildingName =>
@@ -288,6 +345,18 @@ class _GenderNeutralBathroomsMapState extends State<GenderNeutralBathroomsMap> {
                   onTap: _handleMapTap,
                 ),
                 MapZoomControls(onZoomIn: _zoomIn, onZoomOut: _zoomOut),
+                CurrentLocationButton(onPressed: _getCurrentLocation),
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: SafeArea(
+                    child: FilledButton.icon(
+                      onPressed: _isLoading ? null : _browseBathrooms,
+                      icon: const Icon(Icons.list),
+                      label: const Text('Browse bathrooms'),
+                    ),
+                  ),
+                ),
                 if (_isLoading)
                   Positioned.fill(
                     child: ColoredBox(

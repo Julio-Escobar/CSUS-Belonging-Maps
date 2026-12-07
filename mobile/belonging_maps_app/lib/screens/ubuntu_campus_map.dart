@@ -4,11 +4,16 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:arcgis_maps/arcgis_maps.dart';
 
+import '/constants/campus_map_urls.dart';
 import '/models/ubuntu_campus_center.dart';
 import '/models/ubuntu_campus_resource.dart';
 import '/services/accessibility_theme.dart';
+import '/services/campus_map_bounds.dart';
+import '/services/campus_map_card_logo.dart';
 import '/services/current_location.dart';
+import '/services/map_camera.dart';
 import '/services/map_location_source.dart';
+import '/services/map_tap_target.dart';
 import '/services/ubuntu_campus_centers.dart';
 import '/services/ubuntu_campus_resources.dart';
 import '/widgets/current_location_buttons.dart';
@@ -20,36 +25,30 @@ import '/widgets/map_location_browser.dart';
 import '/widgets/map_search_bar.dart';
 import '/widgets/search_suggestion_list.dart';
 
-/// The Sacramento State campus vector basemap shared with the other Belonging
-/// maps. It draws the campus building footprints over a global OpenStreetMap
-/// basemap.
-const String ubuntuCampusBasemapUrl =
-    'https://vectortileservices5.arcgis.com/nXNRC1vdZsFxBgaG/arcgis/rest/services/CampusBasemapv3/VectorTileServer';
-const String _openStreetMapBasemapUrl =
-    'https://basemaps.arcgis.com/arcgis/rest/services/OpenStreetMap_v2/VectorTileServer';
-
-/// Label-only "Light Gray Reference" vector tile style that supplies the
-/// building names. The CampusBasemapv3 style has no label layers of its own,
-/// so this draws the labels above the campus tiles and below the markers.
-const String ubuntuCampusLabelsStyleUrl =
-    'https://www.arcgis.com/sharing/rest/content/items/a8416e7b45034be7b748071e10dde506/resources/styles/root.json';
-
 const Color _ubuntuMarkerColor = Color(0xFF2F5F3E);
+
+/// The Ubuntu community logo, shown in a location card only when the location
+/// has no marker icon or number of its own.
+const String _defaultOrgLogoAsset = 'assets/ubuntu_logo_temp.png';
 
 // The campus center logos are drawn larger than the numbered markers so their
 // wordmarks stay legible, and enlarged further when selected.
 const double _centerIconSize = 40;
 const double _selectedCenterIconSize = 56;
 
-const double _campusLatitude = 38.56091;
-const double _campusLongitude = -121.42405;
 const double _campusScale = 8000;
 
-// Padded campus bounds so the user cannot pan the campus completely away.
-const double _campusExtentXMin = -121.4315;
-const double _campusExtentYMin = 38.5495;
-const double _campusExtentXMax = -121.4105;
-const double _campusExtentYMax = 38.5690;
+/// The category filter options for the Ubuntu campus map: the same sections the
+/// Browse locations list shows for the loaded datasets.
+Set<String> ubuntuCampusFilterCategories({
+  required List<UbuntuCampusResource> resources,
+  required List<UbuntuCampusCenter> centers,
+}) {
+  return <String>{
+    if (centers.isNotEmpty) ubuntuCampusCentersCategory,
+    if (resources.isNotEmpty) ubuntuCampusResourcesCategory,
+  };
+}
 
 class UbuntuCampusMap extends StatefulWidget {
   const UbuntuCampusMap({super.key});
@@ -88,12 +87,14 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
         _resources,
         query: _searchQuery,
         categories: _selectedCategories,
+        browseCategory: ubuntuCampusResourcesCategory,
       );
 
   List<UbuntuCampusCenter> get _visibleCenters => filterUbuntuCampusCenters(
     _centers,
     query: _searchQuery,
     categories: _selectedCategories,
+    browseCategory: ubuntuCampusCentersCategory,
   );
 
   /// Suggestions for the current query: the numbered campus resources first,
@@ -131,46 +132,38 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
   void initState() {
     super.initState();
 
-    final openStreetMapLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(_openStreetMapBasemapUrl),
-    );
     final campusBasemapLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(ubuntuCampusBasemapUrl),
+      Uri.parse(campusBasemapUrl),
     );
     final campusLabelsLayer = ArcGISVectorTiledLayer.withUri(
-      Uri.parse(ubuntuCampusLabelsStyleUrl),
+      Uri.parse(campusLabelsStyleUrl),
     );
 
-    // The campus vector tiles draw on top of the global OpenStreetMap basemap.
-    _map =
-        ArcGISMap.withBasemap(
-            Basemap.withLayers(
-              baseLayers: [openStreetMapLayer, campusBasemapLayer],
-              referenceLayers: const [],
-            ),
-          )
-          ..initialViewpoint = Viewpoint.withLatLongScale(
-            latitude: _campusLatitude,
-            longitude: _campusLongitude,
-            scale: _campusScale,
-          )
-          ..maxExtent = Envelope.fromXY(
-            xMin: _campusExtentXMin,
-            yMin: _campusExtentYMin,
-            xMax: _campusExtentXMax,
-            yMax: _campusExtentYMax,
-            spatialReference: SpatialReference.wgs84,
-          );
+    // The OpenStreetMap streets basemap style supplies the surrounding city
+    // context; the campus vector tiles draw above it.
+    _map = ArcGISMap.withBasemapStyle(BasemapStyle.openStreets)
+      ..initialViewpoint = Viewpoint.withLatLongScale(
+        latitude: campusMapLatitude,
+        longitude: campusMapLongitude,
+        scale: _campusScale,
+      )
+      ..maxExtent = campusMapMaxExtent();
 
-    // The label tiles draw above the campus tiles but below the markers so the
-    // building names stay readable and the markers stay on top.
+    // The campus tiles draw above the basemap and the label tiles above them,
+    // but both stay below the markers so the building names stay readable and
+    // the markers stay on top.
+    _map.operationalLayers.add(campusBasemapLayer);
     _map.operationalLayers.add(campusLabelsLayer);
 
     _mapController = ArcGISMapView.createController()..arcGISMap = _map;
+    // Overlays draw bottom-to-top: later entries render above earlier ones.
+    // The centers are added last (below only the enlarged selection icon) so
+    // they are the top layer of location icons. Tapping relies on the SDK's
+    // top-to-bottom identify results to break ties in the centers' favour.
     _mapController.graphicsOverlays.addAll([
       _userOverlay,
-      _centersOverlay,
       _resourcesOverlay,
+      _centersOverlay,
       _selectionOverlay,
     ]);
 
@@ -251,7 +244,9 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
         if (!mounted) return;
         _centerIconImages[asset] = image;
       } catch (error) {
-        debugPrint('Failed to load the Ubuntu campus center icon $asset: $error');
+        debugPrint(
+          'Failed to load the Ubuntu campus center icon $asset: $error',
+        );
       }
     }
 
@@ -341,7 +336,9 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
   }
 
   /// Draws the featured centers with the shared placeholder pin. They live in
-  /// their own overlay so they stay separate from the numbered resource icons.
+  /// their own overlay so they stay separate from the numbered resource icons,
+  /// and it is added after the other marker overlays so the centers are the top
+  /// layer of location icons.
   void _renderCenterMarkers() {
     _centersOverlay.graphics.clear();
 
@@ -453,43 +450,70 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
     if (_isLoading || _loadFailed) return;
 
     try {
-      final result = await _mapController.identifyGraphicsOverlay(
-        _resourcesOverlay,
+      final overlays = [_centersOverlay, _resourcesOverlay, _selectionOverlay];
+
+      // A single generous search radius finds every icon near the tap; each
+      // result is then limited by the size of its own drawn symbol below.
+      final overlayResults = await _mapController.identifyGraphicsOverlays(
         screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
+        tolerance: mapOverlaysTapSearchTolerance(overlays),
+        // No cap: the nearest icon must win even in a dense cluster.
+        maximumResultsPerOverlay: null,
       );
 
       if (!mounted) return;
 
-      // Numbered Ubuntu markers are drawn in an overlay and take precedence
-      // over the center logos drawn underneath them.
-      final graphic = result.graphics.firstOrNull;
-      final attributes = graphic?.attributes;
-      if (graphic != null && attributes != null && attributes.isNotEmpty) {
-        _selectResource(graphic, attributes);
+      // Results are returned top-most first, which is also the order used to
+      // break ties between icons that share a location.
+      final candidates = <MapTapCandidate<VoidCallback>>[];
+
+      for (final result in overlayResults) {
+        final overlay = result.graphicsOverlay;
+        if (!overlays.contains(overlay)) continue;
+        final isSelection = identical(overlay, _selectionOverlay);
+
+        for (final graphic in result.graphics) {
+          final attributes = graphic.attributes;
+          if (!isSelection && attributes.isEmpty) continue;
+
+          final position = mapGeometryScreenPoint(
+            _mapController,
+            graphic.geometry,
+          );
+          if (position == null) continue;
+
+          final VoidCallback? onSelected;
+          if (isSelection) {
+            // The card for the enlarged icon is already open; tapping it still
+            // recenters the camera on the location.
+            onSelected = () =>
+                centerMapOnLocation(_mapController, graphic.geometry);
+          } else if (identical(overlay, _resourcesOverlay)) {
+            onSelected = () => _selectResource(graphic, attributes);
+          } else if (identical(overlay, _centersOverlay)) {
+            onSelected = () => _selectCenter(graphic, attributes);
+          } else {
+            onSelected = null;
+          }
+          if (onSelected == null) continue;
+
+          candidates.add(
+            MapTapCandidate(
+              value: onSelected,
+              screenPoint: position,
+              tolerance: mapSymbolTapTolerance(graphic.symbol),
+            ),
+          );
+        }
+      }
+
+      final onSelected = nearestMapTapCandidate(candidates, screenPoint);
+      if (onSelected == null) {
+        _dismissLocationCard();
         return;
       }
 
-      final centerResult = await _mapController.identifyGraphicsOverlay(
-        _centersOverlay,
-        screenPoint: screenPoint,
-        tolerance: 22.0,
-        maximumResults: 1,
-      );
-
-      if (!mounted) return;
-
-      final centerGraphic = centerResult.graphics.firstOrNull;
-      final centerAttributes = centerGraphic?.attributes;
-      if (centerGraphic != null &&
-          centerAttributes != null &&
-          centerAttributes.isNotEmpty) {
-        _selectCenter(centerGraphic, centerAttributes);
-        return;
-      }
-
-      _dismissLocationCard();
+      onSelected();
     } catch (error) {
       debugPrint('Failed to identify an Ubuntu campus resource: $error');
     }
@@ -516,6 +540,8 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
         ),
       );
     }
+
+    centerMapOnLocation(_mapController, graphic.geometry);
   }
 
   /// Shows the info card for a tapped campus center and enlarges its marker.
@@ -543,6 +569,8 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
         ),
       ),
     );
+
+    centerMapOnLocation(_mapController, graphic.geometry);
   }
 
   double? _toDouble(dynamic value) {
@@ -585,7 +613,7 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
   }
 
   Future<void> _getCurrentLocation() {
-    return showCurrentLocation(_mapController, _userOverlay);
+    return showCurrentLocation(context, _mapController, _userOverlay);
   }
 
   Future<void> _browseLocations() async {
@@ -597,7 +625,7 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
     final location = await showMapLocationBrowser(context, [
       if (visibleResources.isNotEmpty)
         MapLocationSource(
-          name: 'Campus locations',
+          name: ubuntuCampusResourcesCategory,
           loadPage: (offset) async {
             final locations = visibleResources
                 .skip(offset)
@@ -617,7 +645,7 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
         ),
       if (visibleCenters.isNotEmpty)
         MapLocationSource(
-          name: 'Campus Centers',
+          name: ubuntuCampusCentersCategory,
           loadPage: (offset) async {
             final locations = visibleCenters
                 .skip(offset)
@@ -770,26 +798,45 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
 
   LocationInfoData _buildLocationInfoData() {
     final attributes = _selectedAttributes;
-    final resourceName = _cleanField(attributes?['NAME']);
 
-    return LocationInfoData(
-      cardTitle: resourceName.isNotEmpty
-          ? resourceName
-          : 'Ubuntu Campus Resource',
-      address: _cleanField(attributes?['ADDRESS']),
-      category: _cleanField(attributes?['CATEGORY']),
-      type: _cleanField(attributes?['TYPE']),
-      website: _cleanField(attributes?['WEBSITE']),
-      phone: _cleanField(attributes?['PHONE']),
-      email: _cleanField(attributes?['EMAIL']),
-      description: _cleanField(attributes?['DESCRIPTION']),
-      imageUrl: null,
-      imageAsset: null,
-      socialLinks: const {},
+    // Centers show the same icon as their map marker beside the card title;
+    // every other location uses the icon drawn for its marker.
+    final center = _selectedCenter();
+    final icon = campusMapCardLogo(
+      centerIconAsset: center?.iconAsset,
+      mapLogoAsset: _defaultOrgLogoAsset,
+      centerBackgroundColor: _centerBackgroundColor(center?.background),
+      iconAsset: center == null ? _cleanField(attributes?['ICON_ASSET']) : null,
+      resourceNumber: center == null
+          ? _cleanField(attributes?['NUMBER'])
+          : null,
+      markerColor: _ubuntuMarkerColor,
+    );
+
+    return LocationInfoData.fromAttributes(
+      attributes,
+      fallbackTitle: 'Ubuntu Campus Resource',
       locationLat: _selectedLat,
       locationLng: _selectedLng,
-      orgLogo: 'assets/ubuntu_logo_temp.png',
+      orgLogo: icon.asset,
+      orgLogoLabel: icon.label,
+      // Center logos are wide wordmarks, so they are fitted inside the card's
+      // logo box instead of being cropped to a circle. The Ubuntu map logo is
+      // square and keeps the original circular avatar.
+      orgLogoFit: icon.fit,
+      orgLogoBackgroundColor: icon.backgroundColor,
     );
+  }
+
+  /// The campus center the card is describing, or null when another kind of
+  /// Ubuntu location (a numbered campus resource) is selected.
+  UbuntuCampusCenter? _selectedCenter() {
+    final id = _cleanField(_selectedAttributes?['ID']);
+    if (id.isEmpty) return null;
+    for (final center in _centers) {
+      if (center.id == id) return center;
+    }
+    return null;
   }
 
   Widget _buildLocationInfoCard() {
@@ -833,7 +880,7 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
       child: SafeArea(
         bottom: false,
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(width: 72),
             const SizedBox(width: 12),
@@ -852,10 +899,10 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
                 filterField: 'CATEGORY',
                 label: 'Category',
                 loadFilters: () async {
-                  final categories = <String>{
-                    ...ubuntuCampusResourceCategories(_resources),
-                    ...ubuntuCampusCenterCategories(_centers),
-                  };
+                  final categories = ubuntuCampusFilterCategories(
+                    resources: _resources,
+                    centers: _centers,
+                  );
                   return categories.toList()..sort();
                 },
                 onDefinitionExpressionChanged: _onCategoryFilterChanged,
@@ -873,6 +920,7 @@ class _UbuntuCampusMapState extends State<UbuntuCampusMap> {
 
     return HamburgerMenu(
       title: 'Ubuntu Campus Map',
+      showBackButton: true,
       body: Scaffold(
         backgroundColor: colors.pageBackground,
         body: _loadFailed

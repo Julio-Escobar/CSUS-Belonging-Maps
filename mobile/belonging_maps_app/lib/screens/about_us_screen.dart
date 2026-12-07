@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../constants/strings.dart';
 import '../services/app_version.dart';
+import '../widgets/hamburger_menu.dart';
+import 'in_app_web_screen.dart';
+import '../services/accessibility_theme.dart';
 
 class AboutUsScreen extends StatelessWidget {
   /// Looks up the installed version (P1-322). Tests pass a fake.
@@ -13,20 +16,48 @@ class AboutUsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color.fromARGB(255, 47, 95, 62),
-        foregroundColor: Colors.white,
-        title: const Text(
-          'About Us',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
+    final colors = AccessibilityColors.of(context);
+
+    return HamburgerMenu(
+      title: 'About Us',
+      currentDestination: MenuDestination.aboutUs,
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Storymaps tip
+            Container(
+              key: const Key('aboutUsStorymapsTip'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: colors.cardBackground,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: colors.outline.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.auto_stories_outlined, color: colors.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      AppStrings.aboutStorymapsTip,
+                      style: TextStyle(
+                        fontSize: 15,
+                        height: 1.5,
+                        color: colors.primaryText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+
             // App logo / hero area
             Center(
               child: Column(
@@ -35,21 +66,22 @@ class AboutUsScreen extends StatelessWidget {
                     width: 80,
                     height: 80,
                     decoration: BoxDecoration(
-                      color: const Color.fromARGB(255, 47, 95, 62),
+                      color: colors.primary,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.location_on,
-                      color: Colors.white,
+                      color: colors.onPrimary,
                       size: 44,
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     'Belonging Maps',
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
+                      color: colors.primaryText,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -57,39 +89,83 @@ class AboutUsScreen extends StatelessWidget {
                 ],
               ),
             ),
- 
+
             const SizedBox(height: 32),
-            const Divider(),
+            Divider(color: colors.outline.withValues(alpha: 0.4)),
             const SizedBox(height: 24),
- 
+
             // About section
             const _SectionHeader(title: 'About'),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               AppStrings.aboutDescription,
-  style: TextStyle(fontSize: 15, height: 1.6),
-            
-        ),
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.6,
+                color: colors.primaryText,
+              ),
+            ),
             const SizedBox(height: 32),
 
             // Acknowledgements section
             const _SectionHeader(title: 'Acknowledgements'),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               AppStrings.acknowledgementIntro,
-              style: TextStyle(fontSize: 15, height: 1.6),
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.6,
+                color: colors.primaryText,
+              ),
             ),
-            
+
+            const SizedBox(height: 24),
+
+            // Privacy policy link (P1-259). Both app stores require it to be
+            // reachable from inside the app.
+            Center(
+              child: TextButton.icon(
+                key: const Key('aboutUsPrivacyPolicy'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const InAppWebScreen(
+                      title: 'Privacy Policy',
+                      url: AppStrings.privacyPolicyUrl,
+                    ),
+                  ),
+                ),
+                icon: Icon(Icons.privacy_tip_outlined, color: colors.primary),
+                label: Text(
+                  'Privacy Policy',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: colors.primary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
 
             // Footer
             Center(
               child: Text(
-
-                '© 2025 CSUS Belonging Maps. All rights reserved.',
+                AppStrings.aboutStudentCredit,
+                key: const Key('aboutUsStudentCredit'),
                 style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey[500],
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: colors.primaryText,
                 ),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: Text(
+                '© 2026 CSUS Belonging Maps. All rights reserved.',
+                style: TextStyle(fontSize: 12, color: colors.secondaryText),
                 textAlign: TextAlign.center,
               ),
             ),
@@ -100,7 +176,7 @@ class AboutUsScreen extends StatelessWidget {
     );
   }
 }
- 
+
 /// Shows the installed version once it loads. The line keeps its height
 /// while loading so the page doesn't jump, and an error just shows
 /// "Version unavailable" instead of crashing the page (P1-322).
@@ -118,6 +194,8 @@ class _VersionTextState extends State<_VersionText> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AccessibilityColors.of(context);
+
     return FutureBuilder<AppVersion>(
       future: _version,
       builder: (context, snapshot) {
@@ -133,7 +211,7 @@ class _VersionTextState extends State<_VersionText> {
         return Text(
           text,
           key: const Key('aboutUsVersion'),
-          style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+          style: TextStyle(fontSize: 14, color: colors.secondaryText),
         );
       },
     );
@@ -142,20 +220,22 @@ class _VersionTextState extends State<_VersionText> {
 
 class _SectionHeader extends StatelessWidget {
   final String title;
- 
+
   const _SectionHeader({required this.title});
- 
+
   @override
   Widget build(BuildContext context) {
+    final colors = AccessibilityColors.of(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.bold,
-            color: Color.fromARGB(255, 47, 95, 62),
+            color: colors.primary,
           ),
         ),
         const SizedBox(height: 6),

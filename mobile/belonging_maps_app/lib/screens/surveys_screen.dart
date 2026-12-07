@@ -126,19 +126,47 @@ class _SurveysScreenState extends State<SurveysScreen> {
     return Uri.parse('$baseUrl$path');
   }
 
+  // If the server is down or still waking up, keep showing the built in
+  // survey links instead of a blank page, and offer a retry.
   void _finishLoadingWithError(String message) {
     if (!mounted) return;
     setState(() {
-      _surveys = [];
+      _surveys = List.of(_defaultSurveys);
       _isLoading = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            action: SnackBarAction(label: 'Retry', onPressed: _retryLoad),
+          ),
+        );
       }
     });
+  }
+
+  void _retryLoad() {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+    _loadSurveys();
+  }
+
+  Future<void> _emailTeam() async {
+    final uri = Uri(scheme: 'mailto', path: AppStrings.contactEmail);
+    var launched = false;
+    try {
+      launched = await launchUrl(uri);
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No email app found. Email us at ${AppStrings.contactEmail}'),
+        ),
+      );
+    }
   }
 
   void _showRequestError(String message) {
@@ -192,17 +220,23 @@ class _SurveysScreenState extends State<SurveysScreen> {
           ? await _client
                 .put(
                   uri,
-                  headers: {'Content-Type': 'application/json'},
+                  headers: AuthService.authHeaders(json: true),
                   body: body,
                 )
                 .timeout(_requestTimeout)
           : await _client
                 .post(
                   uri,
-                  headers: {'Content-Type': 'application/json'},
+                  headers: AuthService.authHeaders(json: true),
                   body: body,
                 )
                 .timeout(_requestTimeout);
+      if (await AuthService.handleRejectedLogin(response.statusCode)) {
+        if (!mounted) return;
+        setState(() {});
+        _showRequestError(AuthService.loginExpiredMessage);
+        return;
+      }
       if (response.statusCode != 200) {
         throw StateError(
           '${isEditing ? 'PUT' : 'POST'} returned ${response.statusCode}',
@@ -266,7 +300,15 @@ class _SurveysScreenState extends State<SurveysScreen> {
     }
 
     try {
-      final response = await _client.delete(uri).timeout(_requestTimeout);
+      final response = await _client
+          .delete(uri, headers: AuthService.authHeaders())
+          .timeout(_requestTimeout);
+      if (await AuthService.handleRejectedLogin(response.statusCode)) {
+        if (!mounted) return;
+        setState(() {});
+        _showRequestError(AuthService.loginExpiredMessage);
+        return;
+      }
       if (response.statusCode != 200) {
         throw StateError('DELETE returned ${response.statusCode}');
       }
@@ -287,12 +329,13 @@ class _SurveysScreenState extends State<SurveysScreen> {
     final isAdmin = AuthService.isAdmin;
 
     return HamburgerMenu(
-      title: 'Surveys',
+      title: 'Contact Us',
+      currentDestination: MenuDestination.surveys,
       actions: [
         // Admin add survey button
         if (isAdmin)
           IconButton(
-            icon: const Icon(Icons.add),
+            icon: const Icon(Icons.post_add_rounded),
             tooltip: 'Add survey',
             onPressed: () => _showSurveyDialog(),
           ),
@@ -303,16 +346,23 @@ class _SurveysScreenState extends State<SurveysScreen> {
             ? Center(child: CircularProgressIndicator(color: colors.primary))
             : ListView.separated(
                 padding: const EdgeInsets.all(16),
-                itemCount: _surveys.length,
+                // The contact card comes first, then the surveys.
+                itemCount: _surveys.length + 1,
                 separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
+                itemBuilder: (context, itemIndex) {
+                  if (itemIndex == 0) return _ContactCard(onEmail: _emailTeam);
+                  final index = itemIndex - 1;
                   final survey = _surveys[index];
                   return _SurveyCard(
                     survey: survey,
                     isAdmin: isAdmin,
                     onOpen: () => _openSurvey(survey),
-                    onEdit: () => _showSurveyDialog(index: index),
-                    onDelete: () => _deleteSurvey(index),
+                    onEdit: isAdmin && survey.id != null
+                        ? () => _showSurveyDialog(index: index)
+                        : null,
+                    onDelete: isAdmin && survey.id != null
+                        ? () => _deleteSurvey(index)
+                        : null,
                   );
                 },
               ),
@@ -350,19 +400,79 @@ class Survey {
   };
 }
 
+/// Gives people a direct way to reach the team. Both app stores want an easy
+/// way to contact the developer from inside the app (Apple App Review 1.5).
+class _ContactCard extends StatelessWidget {
+  final VoidCallback onEmail;
+
+  const _ContactCard({required this.onEmail});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AccessibilityColors.of(context);
+
+    return Card(
+      key: const Key('contactUsCard'),
+      color: colors.cardBackground,
+      elevation: 2,
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Contact the Belonging Maps team',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: colors.primaryText,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Questions, feedback, or something wrong in the app? Email us, '
+              'or use one of the surveys below.',
+              style: TextStyle(color: colors.secondaryText, height: 1.4),
+            ),
+            const SizedBox(height: 8),
+            SelectableText(
+              AppStrings.contactEmail,
+              style: TextStyle(color: colors.primaryText),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const Key('contactUsEmailButton'),
+              onPressed: onEmail,
+              icon: Icon(Icons.email_outlined, color: colors.primary),
+              label: Text(
+                'Email us',
+                style: TextStyle(
+                  color: colors.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _SurveyCard extends StatelessWidget {
   final Survey survey;
   final bool isAdmin;
   final VoidCallback onOpen;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   const _SurveyCard({
     required this.survey,
     required this.isAdmin,
     required this.onOpen,
-    required this.onEdit,
-    required this.onDelete,
+    this.onEdit,
+    this.onDelete,
   });
 
   @override
@@ -401,25 +511,32 @@ class _SurveyCard extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
-            if (isAdmin && survey.id != null)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  IconButton(
-                    icon: Icon(Icons.build, color: colors.action),
-                    tooltip: 'Edit ${survey.title}',
-                    onPressed: onEdit,
-                  ),
-                  IconButton(
-                    icon: Icon(
-                      Icons.remove_circle_outline,
-                      color: colors.destructive,
-                    ),
-                    tooltip: 'Delete ${survey.title}',
-                    onPressed: onDelete,
-                  ),
-                ],
+            if (isAdmin) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    if (onEdit != null)
+                      IconButton(
+                        tooltip: 'Edit ${survey.title}',
+                        onPressed: onEdit,
+                        icon: Icon(Icons.edit_outlined, color: colors.action),
+                      ),
+                    if (onDelete != null)
+                      IconButton(
+                        tooltip: 'Delete ${survey.title}',
+                        onPressed: onDelete,
+                        icon: Icon(
+                          Icons.delete_outline,
+                          color: colors.destructive,
+                        ),
+                      ),
+                  ],
+                ),
               ),
+            ],
           ],
         ),
       ),

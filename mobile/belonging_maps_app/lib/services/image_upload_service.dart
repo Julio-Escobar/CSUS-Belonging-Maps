@@ -39,6 +39,7 @@ class ImageUploadService {
     }
 
     final request = http.MultipartRequest('POST', Uri.parse('$base/api/images'))
+      ..headers.addAll(AuthService.authHeaders())
       ..files.add(
         http.MultipartFile.fromBytes('file', bytes, filename: 'photo.jpg'),
       );
@@ -61,6 +62,10 @@ class ImageUploadService {
       );
     }
 
+    // The login expired or was rejected (P1-222).
+    if (await AuthService.handleRejectedLogin(response.statusCode)) {
+      throw const ImageUploadException(AuthService.loginExpiredMessage);
+    }
     if (response.statusCode == 400) {
       throw ImageUploadException(
         response.body.isNotEmpty

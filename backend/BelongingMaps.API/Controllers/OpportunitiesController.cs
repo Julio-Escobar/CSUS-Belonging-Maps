@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using BelongingMaps.API.Data;
@@ -38,6 +39,7 @@ namespace BelongingMaps.API.Controllers
         }
 
         /// <summary>Creates an opportunity.</summary>
+        [Authorize(Roles = "Admin")]
         [HttpPost]
         public IActionResult AddOpportunity([FromBody] Opportunity opportunity)
         {
@@ -51,6 +53,7 @@ namespace BelongingMaps.API.Controllers
         }
 
         /// <summary>Updates an opportunity.</summary>
+        [Authorize(Roles = "Admin")]
         [HttpPut("{id}")]
         public IActionResult EditOpportunity(int id, [FromBody] Opportunity updated)
         {
@@ -81,6 +84,7 @@ namespace BelongingMaps.API.Controllers
         }
 
         /// <summary>Deletes an opportunity.</summary>
+        [Authorize(Roles = "Admin")]
         [HttpDelete("{id}")]
         public IActionResult DeleteOpportunity(int id)
         {
