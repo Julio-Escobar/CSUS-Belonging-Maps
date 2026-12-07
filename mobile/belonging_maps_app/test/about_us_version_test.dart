@@ -1,3 +1,4 @@
+import 'package:belonging_maps_app/constants/strings.dart';
 import 'package:belonging_maps_app/screens/about_us_screen.dart';
 import 'package:belonging_maps_app/services/app_version.dart';
 import 'package:flutter/material.dart';
@@ -66,6 +67,25 @@ void main() {
         .height;
     expect(find.text('Version 1.1.0 (2)'), findsOneWidget);
     expect(loadedHeight, placeholderHeight);
+  });
+
+  // P1-259: both stores want the privacy policy reachable inside the app.
+  testWidgets('shows a privacy policy link', (tester) async {
+    await pumpAboutUs(
+      tester,
+      () async => const AppVersion(version: '1.1.0', buildNumber: '2'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('aboutUsPrivacyPolicy')), findsOneWidget);
+    expect(find.text('Privacy Policy'), findsOneWidget);
+  });
+
+  test('privacy policy url is the hosted https page', () {
+    expect(
+      AppStrings.privacyPolicyUrl,
+      'https://belongingmaps-api.azurewebsites.net/privacy',
+    );
   });
 
   testWidgets('shows a fallback instead of crashing on errors', (tester) async {

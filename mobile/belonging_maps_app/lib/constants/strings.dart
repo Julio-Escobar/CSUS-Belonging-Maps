@@ -50,12 +50,17 @@ class AppStrings {
       'in this work and helping us amplify the voices and stories '
       'that make our communities stronger.';
 
-  /// The Handshake job board for Sacramento State students. The navigation
-  /// drawer opens this page outside the app instead of duplicating it.
+  /// Public privacy policy, served by the hosted backend (P1-259). The App
+  /// Store and Google Play listings use this same URL.
+  static const String privacyPolicyUrl =
+      'https://belongingmaps-api.azurewebsites.net/privacy';
+
   /// Team email shown on the Contact Us screen. Same address as the privacy
   /// policy's contact section.
   static const String contactEmail = 'csusbelongingmapsdb@outlook.com';
 
+  /// The Handshake job board for Sacramento State students. The navigation
+  /// drawer opens this page outside the app instead of duplicating it.
   static const String jobOpportunitiesUrl =
       'https://app.joinhandshake.com/stu/schools/960';
 

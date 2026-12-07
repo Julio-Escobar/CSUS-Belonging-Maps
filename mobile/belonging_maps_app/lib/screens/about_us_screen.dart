@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/strings.dart';
 import '../services/app_version.dart';
 import '../widgets/hamburger_menu.dart';
+import 'in_app_web_screen.dart';
 import '../services/accessibility_theme.dart';
 
 class AboutUsScreen extends StatelessWidget {
@@ -118,7 +119,34 @@ class AboutUsScreen extends StatelessWidget {
               ),
             ),
 
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
+
+            // Privacy policy link (P1-259). Both app stores require it to be
+            // reachable from inside the app.
+            Center(
+              child: TextButton.icon(
+                key: const Key('aboutUsPrivacyPolicy'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const InAppWebScreen(
+                      title: 'Privacy Policy',
+                      url: AppStrings.privacyPolicyUrl,
+                    ),
+                  ),
+                ),
+                icon: Icon(Icons.privacy_tip_outlined, color: colors.primary),
+                label: Text(
+                  'Privacy Policy',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: colors.primary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
 
             // Footer
             Center(
