@@ -1,5 +1,7 @@
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Models;
+using BelongingMaps.API.Services;
+using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -26,6 +28,10 @@ public class ApiFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Testing");
 
+        // Tests log in far more than 10 times a minute from one address.
+        // RateLimitTests turns the limit back down to check it.
+        builder.UseSetting("RateLimit:AuthPerMinute", "100000");
+
         builder.ConfigureTestServices(services =>
         {
             // Drop the SQL Server registration from Program.cs.
@@ -41,7 +47,49 @@ public class ApiFactory : WebApplicationFactory<Program>
     {
         base.ConfigureClient(client);
         SeedDatabase();
+
+        // Clients from CreateClient act as the logged in test admin, so the
+        // add, edit and delete tests pass the [Authorize] check (P1-222).
+        // Use CreateAnonymousClient to test requests without a login.
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateAdminToken());
     }
+
+    /// <summary>A client with no login token, like the app before logging in.</summary>
+    public HttpClient CreateAnonymousClient()
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = null;
+        return client;
+    }
+
+    /// <summary>
+    /// A valid token for a user with the given role. Tokens are checked
+    /// against the user's current password, so the user is saved first.
+    /// </summary>
+    public string CreateToken(string role)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.EnsureCreated();
+        var username = role == "Admin" ? AdminUsername : $"test-{role}";
+        var user = db.Users.FirstOrDefault(u => u.Username == username);
+        if (user == null)
+        {
+            user = new User
+            {
+                Username = username,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword("test-password"),
+                Role = role,
+            };
+            db.Users.Add(user);
+            db.SaveChanges();
+        }
+
+        return scope.ServiceProvider.GetRequiredService<AdminTokens>().Create(user);
+    }
+
+    public string CreateAdminToken() => CreateToken("Admin");
 
     private void SeedDatabase()
     {

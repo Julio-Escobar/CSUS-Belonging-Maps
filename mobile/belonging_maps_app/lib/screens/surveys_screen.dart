@@ -220,17 +220,23 @@ class _SurveysScreenState extends State<SurveysScreen> {
           ? await _client
                 .put(
                   uri,
-                  headers: {'Content-Type': 'application/json'},
+                  headers: AuthService.authHeaders(json: true),
                   body: body,
                 )
                 .timeout(_requestTimeout)
           : await _client
                 .post(
                   uri,
-                  headers: {'Content-Type': 'application/json'},
+                  headers: AuthService.authHeaders(json: true),
                   body: body,
                 )
                 .timeout(_requestTimeout);
+      if (await AuthService.handleRejectedLogin(response.statusCode)) {
+        if (!mounted) return;
+        setState(() {});
+        _showRequestError(AuthService.loginExpiredMessage);
+        return;
+      }
       if (response.statusCode != 200) {
         throw StateError(
           '${isEditing ? 'PUT' : 'POST'} returned ${response.statusCode}',
@@ -294,7 +300,15 @@ class _SurveysScreenState extends State<SurveysScreen> {
     }
 
     try {
-      final response = await _client.delete(uri).timeout(_requestTimeout);
+      final response = await _client
+          .delete(uri, headers: AuthService.authHeaders())
+          .timeout(_requestTimeout);
+      if (await AuthService.handleRejectedLogin(response.statusCode)) {
+        if (!mounted) return;
+        setState(() {});
+        _showRequestError(AuthService.loginExpiredMessage);
+        return;
+      }
       if (response.statusCode != 200) {
         throw StateError('DELETE returned ${response.statusCode}');
       }

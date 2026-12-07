@@ -82,6 +82,35 @@ class AuthService {
   /// SharedPreferences key for the logged-in username.
   static const String usernameKey = 'auth_username';
 
+  /// Login token from the backend (P1-222). Sent as a Bearer token on every
+  /// add, edit, delete and image upload. Null when nobody is logged in.
+  static String? token;
+
+  /// SharedPreferences key for the login token.
+  static const String tokenKey = 'auth_token';
+
+  /// Shown when the backend rejects the saved token (it expired or the
+  /// server's key changed). The app logs out so the admin can log in again.
+  static const String loginExpiredMessage =
+      'Your admin login expired. Log in again to make changes.';
+
+  /// Headers for admin requests. Pass [json] for requests with a JSON body.
+  static Map<String, String> authHeaders({bool json = false}) {
+    final saved = token;
+    return {
+      if (json) 'Content-Type': 'application/json',
+      if (saved != null) 'Authorization': 'Bearer $saved',
+    };
+  }
+
+  /// True when an admin request came back 401 or 403, meaning the login is
+  /// no longer valid. Logs out so the admin controls hide (P1-222).
+  static Future<bool> handleRejectedLogin(int statusCode) async {
+    if (statusCode != 401 && statusCode != 403) return false;
+    await logout();
+    return true;
+  }
+
   /// Shortest new password the backend accepts (matches AuthController).
   static const int minPasswordLength = 8;
 
@@ -150,8 +179,14 @@ class AuthService {
       }
 
       final data = jsonDecode(response.body);
-      isAdmin = data is Map && data['role'] == 'Admin';
+      final savedToken = data is Map ? data['token'] : null;
+      isAdmin =
+          data is Map &&
+          data['role'] == 'Admin' &&
+          savedToken is String &&
+          savedToken.isNotEmpty;
       AuthService.username = isAdmin ? username : null;
+      token = isAdmin ? savedToken as String : null;
       await saveLogin();
       return LoginResult.success;
     } on TimeoutException {
@@ -166,7 +201,7 @@ class AuthService {
     }
   }
 
-  /// Persists the current admin flag (P1-216).
+  /// Persists the current admin flag and login token (P1-216, P1-222).
   static Future<void> saveLogin() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(isAdminKey, isAdmin);
@@ -176,23 +211,35 @@ class AuthService {
     } else {
       await prefs.setString(usernameKey, name);
     }
+    final savedToken = token;
+    if (savedToken == null) {
+      await prefs.remove(tokenKey);
+    } else {
+      await prefs.setString(tokenKey, savedToken);
+    }
   }
 
   /// Restores the admin flag saved by [saveLogin]. Call before runApp so the
   /// first screen already knows whether to show admin controls (P1-216).
   static Future<void> loadLogin() async {
     final prefs = await SharedPreferences.getInstance();
-    isAdmin = prefs.getBool(isAdminKey) ?? false;
+    // A login saved before tokens existed has no token, so it counts as
+    // logged out and the admin just logs in again (P1-222).
+    token = prefs.getString(tokenKey);
+    isAdmin = (prefs.getBool(isAdminKey) ?? false) && token != null;
     username = isAdmin ? prefs.getString(usernameKey) : null;
+    if (!isAdmin) token = null;
   }
 
   /// Clears the saved login and drops back to user mode (P1-217).
   static Future<void> logout() async {
     isAdmin = false;
     username = null;
+    token = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(isAdminKey);
     await prefs.remove(usernameKey);
+    await prefs.remove(tokenKey);
   }
 
   /// POSTs to /api/auth/change-password for the logged-in admin (P1-331).

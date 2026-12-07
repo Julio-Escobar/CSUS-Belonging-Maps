@@ -41,7 +41,10 @@ void main() {
   testWidgets('Logout clears the saved login and goes back to user mode (P1-217)', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({AuthService.isAdminKey: true});
+    SharedPreferences.setMockInitialValues({
+      AuthService.isAdminKey: true,
+      AuthService.tokenKey: 'test-token',
+    });
     await AuthService.loadLogin();
     expect(AuthService.isAdmin, isTrue);
 
@@ -56,6 +59,7 @@ void main() {
     expect(AuthService.isAdmin, isFalse);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.containsKey(AuthService.isAdminKey), isFalse);
+    expect(prefs.containsKey(AuthService.tokenKey), isFalse);
 
     // Reopen the menu on the new screen: admin controls are gone.
     await tester.tap(find.byIcon(Icons.menu));
