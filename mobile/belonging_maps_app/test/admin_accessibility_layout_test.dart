@@ -384,6 +384,16 @@ Future<void> _pumpAdminScreen(WidgetTester tester, Widget screen) async {
 }
 
 Future<void> _tapAction(WidgetTester tester, Finder target) async {
+  // At 200% text some buttons start below the fold (Surveys has the contact
+  // card on top), so scroll the list until the button is built.
+  if (target.evaluate().isEmpty) {
+    await tester.dragUntilVisible(
+      target,
+      find.byType(Scrollable).first,
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
+  }
   final iconButton = find.ancestor(
     of: target,
     matching: find.byType(IconButton),

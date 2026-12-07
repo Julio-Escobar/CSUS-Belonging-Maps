@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -34,6 +35,7 @@ namespace BelongingMaps.API.Controllers
         }
 
         /// <summary>Creates an organization resource.</summary>
+        [Authorize(Roles = "Admin")]
         [HttpPost]
         public IActionResult AddOrganizationResource([FromBody] OrganizationResource resource)
         {
@@ -47,6 +49,7 @@ namespace BelongingMaps.API.Controllers
         }
 
         /// <summary>Updates an organization resource.</summary>
+        [Authorize(Roles = "Admin")]
         [HttpPut("{id}")]
         public IActionResult EditOrganizationResource(int id, [FromBody] OrganizationResource updated)
         {
@@ -73,6 +76,7 @@ namespace BelongingMaps.API.Controllers
         }
 
         /// <summary>Deletes an organization resource.</summary>
+        [Authorize(Roles = "Admin")]
         [HttpDelete("{id}")]
         public IActionResult DeleteOrganizationResource(int id)
         {

@@ -72,7 +72,7 @@ void main() {
     tester,
   ) async {
     final client = MockClient(
-      (_) async => http.Response('{"role":"Admin"}', 200),
+      (_) async => http.Response('{"role":"Admin","token":"test-token"}', 200),
     );
     await _pumpLogin(tester, client);
 

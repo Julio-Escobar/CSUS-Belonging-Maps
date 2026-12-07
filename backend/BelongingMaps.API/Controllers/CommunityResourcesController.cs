@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Models;
@@ -32,6 +33,7 @@ namespace BelongingMaps.API.Controllers
             return Ok(resource);
         }
 
+        [Authorize(Roles = "Admin")]
         [HttpPost]
         public IActionResult AddCommunityResource([FromBody] CommunityResource resource)
         {
@@ -45,6 +47,7 @@ namespace BelongingMaps.API.Controllers
             return CreatedAtAction(nameof(GetCommunityResource), new { id = resource.Id }, resource);
         }
 
+        [Authorize(Roles = "Admin")]
         [HttpPut("{id}")]
         public IActionResult EditCommunityResource(int id, [FromBody] CommunityResource updated)
         {
@@ -70,6 +73,7 @@ namespace BelongingMaps.API.Controllers
             return Ok(resource);
         }
 
+        [Authorize(Roles = "Admin")]
         [HttpDelete("{id}")]
         public IActionResult DeleteCommunityResource(int id)
         {

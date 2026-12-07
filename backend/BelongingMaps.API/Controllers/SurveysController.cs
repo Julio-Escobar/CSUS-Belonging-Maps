@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Models;
@@ -24,6 +25,7 @@ namespace BelongingMaps.API.Controllers
         }
 
         /// <summary>Creates a survey.</summary>
+        [Authorize(Roles = "Admin")]
         [HttpPost]
         public IActionResult AddSurvey([FromBody] Survey survey)
         {
@@ -34,6 +36,7 @@ namespace BelongingMaps.API.Controllers
         }
 
         /// <summary>Updates a survey.</summary>
+        [Authorize(Roles = "Admin")]
         [HttpPut("{id}")]
         public IActionResult EditSurvey(int id, [FromBody] Survey updated)
         {
@@ -50,6 +53,7 @@ namespace BelongingMaps.API.Controllers
         }
 
         /// <summary>Deletes a survey.</summary>
+        [Authorize(Roles = "Admin")]
         [HttpDelete("{id}")]
         public IActionResult DeleteSurvey(int id)
         {

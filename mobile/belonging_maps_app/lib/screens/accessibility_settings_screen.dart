@@ -96,7 +96,10 @@ class AccessibilitySettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Belonging Maps works with Android TalkBack and iOS VoiceOver throughout the app. Turn screen readers on in your device\'s Accessibility settings; they are not controlled here.',
+                    // No platform names here: Apple rejects apps that mention
+                    // other platforms (App Review 2.3.10). The per-platform
+                    // steps below come from _screenReaderGuidance().
+                    'Belonging Maps works with your device\'s screen reader throughout the app. Turn it on in your device\'s Accessibility settings; it is not controlled here.',
                   ),
                   const SizedBox(height: 12),
                   Text(

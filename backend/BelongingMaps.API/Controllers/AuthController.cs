@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using BelongingMaps.API.Data;
 using BelongingMaps.API.Models;
 using BelongingMaps.API.Services;
@@ -7,20 +8,31 @@ using System.Security.Cryptography;
 
 [ApiController]
 [Route("api/[controller]")]
+// Limits how fast one IP can try passwords or reset codes (see Program.cs).
+[EnableRateLimiting(AuthController.RateLimitPolicy)]
 public class AuthController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly IEmailSender _email;
     private readonly IConfiguration _config;
     private readonly ILogger<AuthController> _logger;
+    private readonly AdminTokens _tokens;
 
-    public AuthController(AppDbContext context, IEmailSender email, IConfiguration config, ILogger<AuthController> logger)
+    public AuthController(AppDbContext context, IEmailSender email, IConfiguration config, ILogger<AuthController> logger, AdminTokens tokens)
     {
         _context = context;
         _email = email;
         _config = config;
         _logger = logger;
+        _tokens = tokens;
     }
+
+    public const string RateLimitPolicy = "auth";
+
+    // Compared against when the username doesn't exist, so a wrong username
+    // takes as long as a wrong password and timing doesn't reveal which
+    // usernames are real.
+    private static readonly string DummyHash = BCrypt.Net.BCrypt.HashPassword("not-a-real-password");
 
     public static readonly TimeSpan ResetCodeLifetime = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan ResetCodeResendWait = TimeSpan.FromMinutes(1);
@@ -28,25 +40,35 @@ public class AuthController : ControllerBase
     private const string ForgotPasswordReply =
         "If that admin account exists, a recovery code was sent to the admin recovery email.";
 
-    /// <summary>Validates credentials and returns the user's role.</summary>
+    /// <summary>
+    /// Validates credentials and returns the user's role plus a login token.
+    /// The app sends the token as "Authorization: Bearer ..." on add, edit,
+    /// delete and image upload requests (P1-222).
+    /// </summary>
     [HttpPost("login")]
     public IActionResult Login([FromBody] LoginRequest request)
     {
         var user = _context.Users
             .FirstOrDefault(u => u.Username == request.Username);
 
-        if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+        var passwordOk = BCrypt.Net.BCrypt.Verify(request.Password ?? "", user?.PasswordHash ?? DummyHash);
+        if (user == null || !passwordOk)
             return Unauthorized();
 
-        return Ok(new { role = user.Role });
+        return Ok(new
+        {
+            role = user.Role,
+            token = _tokens.Create(user),
+            expiresAt = DateTime.UtcNow + AdminTokens.Lifetime,
+        });
     }
 
     public const int MinPasswordLength = 8;
 
-    // P1-330: an admin changes their own password. The app has no tokens yet,
-    // so the current password is what proves who is asking. Unknown user and
-    // wrong password return the same 401 so the response doesn't leak which
-    // usernames exist. Passwords are never logged or sent back.
+    // P1-330: an admin changes their own password. The current password is
+    // what proves who is asking, so this one doesn't need a login token.
+    // Unknown user and wrong password return the same 401 so the response
+    // doesn't leak which usernames exist. Passwords are never logged or sent back.
     [HttpPost("change-password")]
     public IActionResult ChangePassword([FromBody] ChangePasswordRequest request)
     {
@@ -57,7 +79,8 @@ public class AuthController : ControllerBase
         var user = _context.Users
             .FirstOrDefault(u => u.Username == request.Username);
 
-        if (user == null || !BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash))
+        var passwordOk = BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user?.PasswordHash ?? DummyHash);
+        if (user == null || !passwordOk)
             return Unauthorized(new { message = "Current username or password is incorrect." });
 
         if (user.Role != "Admin")
@@ -99,10 +122,19 @@ public class AuthController : ControllerBase
             user.ResetCodeExpiresAt.Value - ResetCodeLifetime + ResetCodeResendWait > now)
             return Ok(new { message = ForgotPasswordReply });
 
+        // Wrong guesses carry over to a new code while the last one is still
+        // live, so asking for a fresh code every minute doesn't give more
+        // guesses. Once 5 are used up, no new code until the last one expires.
+        // That caps guessing at 5 per 15 minutes.
+        var lastCodeStillLive = user.ResetCodeExpiresAt.HasValue && user.ResetCodeExpiresAt.Value > now;
+        if (lastCodeStillLive && user.ResetCodeAttempts >= MaxResetAttempts)
+            return Ok(new { message = ForgotPasswordReply });
+
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         user.ResetCodeHash = BCrypt.Net.BCrypt.HashPassword(code);
         user.ResetCodeExpiresAt = now + ResetCodeLifetime;
-        user.ResetCodeAttempts = 0;
+        if (!lastCodeStillLive)
+            user.ResetCodeAttempts = 0;
         _context.SaveChanges();
 
         try
@@ -135,7 +167,11 @@ public class AuthController : ControllerBase
         if (user == null || user.Role != "Admin" || user.ResetCodeHash == null ||
             user.ResetCodeExpiresAt == null || user.ResetCodeExpiresAt < DateTime.UtcNow ||
             user.ResetCodeAttempts >= MaxResetAttempts)
+        {
+            // Run bcrypt anyway so a missing user isn't faster than a real one.
+            BCrypt.Net.BCrypt.Verify(request.Code ?? "", DummyHash);
             return invalid;
+        }
 
         if (string.IsNullOrWhiteSpace(request.Code) ||
             !BCrypt.Net.BCrypt.Verify(request.Code.Trim(), user.ResetCodeHash))

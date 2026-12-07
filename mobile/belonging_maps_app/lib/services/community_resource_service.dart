@@ -33,10 +33,6 @@ class CommunityResourceService {
   /// How long we wait for the backend before giving up.
   static const Duration requestTimeout = Duration(seconds: 10);
 
-  static const Map<String, String> _jsonHeaders = {
-    'Content-Type': 'application/json',
-  };
-
   Future<List<CommunityResource>> fetchAll() async {
     final response = await _send(() => _client.get(_uri()));
     _checkStatus(response, 'load announcements');
@@ -56,10 +52,11 @@ class CommunityResourceService {
     final response = await _send(
       () => _client.post(
         _uri(),
-        headers: _jsonHeaders,
+        headers: AuthService.authHeaders(json: true),
         body: jsonEncode(resource.toJson()),
       ),
     );
+    await _checkLogin(response);
     _checkStatus(response, 'add the resource');
     return _decodeResource(response.body);
   }
@@ -68,16 +65,20 @@ class CommunityResourceService {
     final response = await _send(
       () => _client.put(
         _uri(resource.id),
-        headers: _jsonHeaders,
+        headers: AuthService.authHeaders(json: true),
         body: jsonEncode(resource.toJson()),
       ),
     );
+    await _checkLogin(response);
     _checkStatus(response, 'update the resource');
     return _decodeResource(response.body);
   }
 
   Future<void> delete(int id) async {
-    final response = await _send(() => _client.delete(_uri(id)));
+    final response = await _send(
+      () => _client.delete(_uri(id), headers: AuthService.authHeaders()),
+    );
+    await _checkLogin(response);
     _checkStatus(response, 'delete the resource');
   }
 
@@ -132,6 +133,13 @@ class CommunityResourceService {
       throw const CommunityResourceException(
         "Couldn't reach the server. Check your connection and try again.",
       );
+    }
+  }
+
+  /// A 401 or 403 on an admin request means the login expired (P1-222).
+  Future<void> _checkLogin(http.Response response) async {
+    if (await AuthService.handleRejectedLogin(response.statusCode)) {
+      throw const CommunityResourceException(AuthService.loginExpiredMessage);
     }
   }
 
