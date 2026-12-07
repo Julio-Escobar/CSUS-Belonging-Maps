@@ -46,6 +46,10 @@ class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
   late final http.Client _client;
   late final bool _ownsClient;
 
+  // Built in list, shown when the server has no scholarships or can't be
+  // reached. Links should go straight to the scholarship's own page with no
+  // ad tracking parameters (gclid, utm_, srsltid): store reviewers flag
+  // misleading or affiliate looking links.
   static const List<_ScholarshipResource> _defaultResources = [
     _ScholarshipResource(
       title: 'SOMOS Scholarships',
@@ -57,12 +61,12 @@ class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
         _ScholarshipLink(
           name: 'Spirit of Giving',
           url:
-              'https://www.winecountrygiftbaskets.com/information/scholarship.asp?srsltid=AfmBOorZirDGNmjoTYp0012FuEBOmL4sSxC54JfpgxXuKkD4UILa99Z9',
+              'https://www.winecountrygiftbaskets.com/information/scholarship.asp',
         ),
         _ScholarshipLink(
           name: 'Hope College Scholarship',
           url:
-              'https://scholarships.sofiashope.org/?gad_source=1&gad_campaignid=22767042193&gbraid=0AAAAABJPZR5h7skRdflBR815h6GqSr5H3&gclid=Cj0KCQjwkILEBhDeARIsAL--pjzKdKWccMkaVu1HWZDRb4TKWMR4gNU3R0YXwwMBrmxCNCND_QyMenUaAqewEALw_wcB',
+              'https://scholarships.sofiashope.org/',
         ),
         _ScholarshipLink(
           name: 'Nueva Generacion',
@@ -74,20 +78,6 @@ class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
           url: 'https://chicanalatina.org/programs/scholarships/',
         ),
         _ScholarshipLink(
-          name: 'A Better Financial',
-          url:
-              'https://www.afsusa.org/study-abroad/scholarships/?lead_source=mediacause&utm_source=google-grant&utm_medium=ad-grant&utm_campaign=scholarships&utm_content=general-scholarships&creative=685517597456&keyword=scholarship%20programs%20for%20high%20school&matchtype=b&network=g&device=c&gad_source=1&gad_campaignid=1997297492&gbraid=0AAAAADs0D_8MlXNKek0Qi4I2Wxq7i2bWu&gclid=Cj0KCQjwkILEBhDeARIsAL--pjzNab0jxarQa08KhoWTtkG2ymX5gr-wuKPMv3aluBhqkx29yWtnUeQaAmnMEALw_wcB',
-        ),
-        //AICP Scholarship program link not working
-        _ScholarshipLink(name: 'AICP Scholarship program', url: ''),
-        //Double A Solution Scholarship link not working
-        _ScholarshipLink(name: 'Double A Solution Scholarship', url: ''),
-        _ScholarshipLink(
-          name: 'Dreamer\'s Roadmap Scholarship',
-          url:
-              'https://www.afsusa.org/study-abroad/scholarships/?lead_source=mediacause&utm_source=google-grant&utm_medium=ad-grant&utm_campaign=scholarships&utm_content=general-scholarships&creative=685517597456&keyword=scholarship%20programs%20for%20high%20school&matchtype=b&network=g&device=c&gad_source=1&gad_campaignid=1997297492&gbraid=0AAAAADs0D_8MlXNKek0Qi4I2Wxq7i2bWu&gclid=Cj0KCQjwkILEBhDeARIsAL--pjzNab0jxarQa08KhoWTtkG2ymX5gr-wuKPMv3aluBhqkx29yWtnUeQaAmnMEALw_wcB',
-        ),
-        _ScholarshipLink(
           name: 'El Futuro Scholarship',
           url: 'https://sachcc.org/scholarship/',
         ),
@@ -96,21 +86,8 @@ class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
           url: 'https://cienamigosedfund.org/',
         ),
         _ScholarshipLink(
-          name: 'BigSum Scholarship',
-          url: 'https://bigsunathletics.com/',
-        ),
-        _ScholarshipLink(
           name: 'Omega Phi Beta Foundation',
           url: 'http://opbfoundation.org/scholarships/',
-        ),
-        _ScholarshipLink(
-          name: 'Philip R. Nathe Scholarship',
-          url: 'https://www.napervilledui.com/',
-        ),
-        _ScholarshipLink(
-          name: 'RealityHop Scholarship',
-          url:
-              'https://www.ebcf.org/grants/scholarship-opportunities/?gad_source=1&gad_campaignid=20717852309&gbraid=0AAAAAo7ul86mzguYQHCn-pfdATO-KqZzJ&gclid=Cj0KCQjwkILEBhDeARIsAL--pjzfsfTzHC3VeH2aYDecNHThV5HRMWuPLfv9U5KFJF9ir6hnXrmrlCkaAt7mEALw_wcB',
         ),
         _ScholarshipLink(
           name: 'A. Martin Latino Scholarship',
@@ -163,7 +140,7 @@ class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
           url: 'https://salamcenter.org/education-scholarships/',
         ),
         _ScholarshipLink(
-          name: 'Manera West Scholarship',
+          name: 'Manara West Scholarship',
           url: 'https://manarawest.org/resources/',
         ),
         _ScholarshipLink(
@@ -311,13 +288,16 @@ class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
       if (data is! List) throw const FormatException('Expected a list');
 
       if (!mounted) return;
+      final loaded = data
+          .map(
+            (item) =>
+                _ScholarshipResource.fromJson(item as Map<String, dynamic>),
+          )
+          .toList();
       setState(() {
-        _resources = data
-            .map(
-              (item) =>
-                  _ScholarshipResource.fromJson(item as Map<String, dynamic>),
-            )
-            .toList();
+        // An empty server list falls back to the built in scholarships so
+        // the screen is never empty (same as Contact Us).
+        _resources = loaded.isEmpty ? List.of(_defaultResources) : loaded;
         _isLoading = false;
       });
       _openInitialFavoriteIfRequested();
@@ -328,23 +308,34 @@ class _ScholarshipsScreenState extends State<ScholarshipsScreen> {
     }
   }
 
+  void _retryLoad() {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+    _loadResources();
+  }
+
   Uri? _apiUri(String path) {
     final baseUrl = AuthService.baseUrl;
     if (baseUrl == null) return null;
     return Uri.parse('$baseUrl$path');
   }
 
+  // If the server is down or still waking up, show the built in
+  // scholarships instead of an empty page, and offer a retry.
   void _finishLoadingWithError(String message) {
     if (!mounted) return;
     setState(() {
-      _resources = [];
+      _resources = List.of(_defaultResources);
       _isLoading = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            action: SnackBarAction(label: 'Retry', onPressed: _retryLoad),
+          ),
+        );
         if (widget.initialOpportunityId != null) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(

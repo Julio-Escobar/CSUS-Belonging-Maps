@@ -1,4 +1,4 @@
-package com.example.belonging_maps_app
+package edu.csus.belongingmaps
 
 import io.flutter.embedding.android.FlutterActivity
 

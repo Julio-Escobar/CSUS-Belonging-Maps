@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -87,11 +88,36 @@ class AuthService {
   /// How long we wait for the backend before giving up (P1-215).
   static const Duration loginTimeout = Duration(seconds: 10);
 
-  /// Base URL of the backend, read from .env (P1-214). Null when not set.
-  static String? get baseUrl {
-    if (!dotenv.isInitialized) return null;
-    final value = dotenv.env['API_BASE_URL']?.trim();
-    if (value == null || value.isEmpty) return null;
+  /// The hosted backend. Release builds use it unless they're given another
+  /// https URL, so a store build can't ship pointing at a dev machine.
+  static const String productionBaseUrl =
+      'https://belongingmaps-api.azurewebsites.net';
+
+  /// Base URL of the backend (P1-214). In order:
+  /// 1. `--dart-define=API_BASE_URL=...` at build time
+  /// 2. API_BASE_URL in .env
+  /// Release builds ignore anything that isn't https (like the emulator's
+  /// http://10.0.2.2 from .env.example) and use [productionBaseUrl].
+  /// Debug builds return null when nothing is set.
+  static String? get baseUrl => resolveBaseUrl(
+    defined: const String.fromEnvironment('API_BASE_URL'),
+    fromEnv: dotenv.isInitialized ? dotenv.env['API_BASE_URL'] : null,
+    isRelease: kReleaseMode,
+  );
+
+  @visibleForTesting
+  static String? resolveBaseUrl({
+    required String? defined,
+    required String? fromEnv,
+    required bool isRelease,
+  }) {
+    String? value = defined?.trim();
+    if (value == null || value.isEmpty) value = fromEnv?.trim();
+    if (value != null && value.isEmpty) value = null;
+    if (isRelease && (value == null || !value.startsWith('https://'))) {
+      value = productionBaseUrl;
+    }
+    if (value == null) return null;
     // Strip a trailing slash so we can safely append paths.
     return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
   }

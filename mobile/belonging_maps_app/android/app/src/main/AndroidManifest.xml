@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     
     <application
-        android:label="belonging_maps_app"
+        android:label="Belonging Maps"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
