@@ -77,14 +77,15 @@ void main() {
 
   group('login (P1-214, P1-215)', () {
     test('returns missingBaseUrl when API_BASE_URL is not set', () async {
-      dotenv.loadFromString(envString: '', isOptional: true);
+      AuthService.baseUrlOverride = null;
+      dotenv.env['API_BASE_URL'] = '';
       final result = await AuthService.login('admin', 'pw');
       expect(result, LoginResult.missingBaseUrl);
     });
 
     test('posts to <API_BASE_URL>/api/auth/login and saves an admin login',
         () async {
-      dotenv.loadFromString(envString: 'API_BASE_URL=http://example.test:5162/');
+      AuthService.baseUrlOverride = 'http://example.test:5162/';
       Uri? calledUrl;
       final client = MockClient((request) async {
         calledUrl = request.url;

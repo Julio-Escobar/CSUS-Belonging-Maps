@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:belonging_maps_app/services/auth_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -39,7 +39,7 @@ const fakeOpportunities = [
 
 /// Loads a test API_BASE_URL so screens can build their request URLs.
 void loadTestEnv() {
-  dotenv.loadFromString(envString: 'API_BASE_URL=http://localhost:5162');
+  AuthService.baseUrlOverride = 'http://localhost:5162';
 }
 
 /// A MockClient that acts like the backend for surveys and opportunities.
