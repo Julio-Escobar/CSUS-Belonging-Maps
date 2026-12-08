@@ -129,6 +129,10 @@ app.MapControllers();
 app.MapGet("/privacy", () => Results.File("privacy.html", "text/html; charset=utf-8"))
     .ExcludeFromDescription();
 
+// Support page for the App Store support URL. Same idea as /privacy.
+app.MapGet("/support", () => Results.File("support.html", "text/html; charset=utf-8"))
+    .ExcludeFromDescription();
+
 app.Run();
 
 // Lets the test project start the API with WebApplicationFactory.

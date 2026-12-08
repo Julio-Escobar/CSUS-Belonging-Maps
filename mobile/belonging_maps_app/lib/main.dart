@@ -5,8 +5,8 @@ import 'package:belonging_maps_app/screens/community_maps_directory.dart';
 import 'package:belonging_maps_app/screens/announcements_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:arcgis_maps/arcgis_maps.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:arcgis_maps/arcgis_maps.dart';
 import 'services/accessibility_settings.dart';
 import 'services/accessibility_theme.dart';
 import 'services/auth_service.dart';
@@ -21,7 +21,10 @@ const String _arcGisLicenseKeyDefine = String.fromEnvironment(
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load();
+  // .env isn't bundled anymore (keys come from --dart-define), so a missing
+  // file has to be fine. Without isOptional this throws and the app sits on
+  // the splash screen forever.
+  await dotenv.load(isOptional: true);
 
   final definedApiKey = _arcGisApiKeyDefine.trim();
   final apiKey = definedApiKey.isNotEmpty
