@@ -104,13 +104,14 @@ Every endpoint can be viewed and tried in Swagger.
 
 | Part | Technology |
 |---|---|
-| Mobile app | Flutter (Dart 3.8+) for iOS and Android |
+| Mobile app | Flutter (Dart 3.8+) for iOS 17+ and Android (API 28+, 64-bit) |
 | Maps | ArcGIS Maps SDK for Flutter |
-| Backend | ASP.NET Core Web API (.NET 10) |
-| Database | Azure SQL, using Entity Framework Core |
+| Mobile packages | `geolocator`, `webview_flutter`, `shared_preferences`, `image_picker`, `share_plus`, `url_launcher`, `http`, `flutter_dotenv` |
+| Backend | ASP.NET Core Web API (.NET 10), JWT Bearer auth, BCrypt, rate limiting, Swagger |
+| Database | Azure SQL, using Entity Framework Core (stores listings and uploaded images) |
 | Hosting | Azure App Service |
-| Email | Azure Communication Services (admin password reset) |
-| Testing and CI | flutter test, xUnit, GitHub Actions |
+| Email | Azure Communication Services with Managed Identity (admin password reset) |
+| Testing and CI | `flutter test`, `integration_test`, xUnit (`WebApplicationFactory` + EF InMemory), GitHub Actions |
 
 ## Project Structure
 
@@ -132,9 +133,9 @@ backend/
 ## Getting Started
 
 ### What you need
-- [Flutter](https://docs.flutter.dev/get-started/install) (stable channel)
-- [.NET 10 SDK](https://dotnet.microsoft.com/download), only to run the backend on your own computer
-- Xcode (for iOS) or Android Studio (for Android)
+- [Flutter](https://docs.flutter.dev/get-started/install) (stable channel; CI uses `3.41.6`)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download) and SQL Server (e.g., LocalDB, SQL Express, or Azure SQL), only to run the backend on your own computer
+- Android Studio (Android SDK 36, NDK `28.2.13676358`, Java 11, 64-bit emulator) or Xcode with CocoaPods (for iOS on macOS)
 
 ### 1. Download the code
 ```bash
@@ -147,35 +148,47 @@ cd CSUS-Belonging-Maps
 cd mobile/belonging_maps_app
 cp .env.example .env
 flutter pub get
-flutter run
+dart run arcgis_maps install
+flutter run --dart-define-from-file=.env
 ```
 
-In `.env`, set `API_BASE_URL` to the backend you want to use, with no slash at the end:
+`dart run arcgis_maps install` downloads the machine-specific ArcGIS native binaries (which are gitignored). Because `.env` is not bundled as a Flutter asset, pass `--dart-define-from-file=.env` (or individual `--dart-define=KEY=VALUE` flags) when running locally.
+
+In `.env`, set `API_BASE_URL` to the backend you want to use, with no trailing slash:
 
 | Where the backend runs | `API_BASE_URL` |
 |---|---|
 | Hosted on Azure (easiest) | `https://belongingmaps-api.azurewebsites.net` |
 | Your computer, iOS Simulator | `http://localhost:5162` |
 | Your computer, Android emulator | `http://10.0.2.2:5162` |
+| Real phone (same Wi-Fi) | `http://<your-LAN-IP>:5162` (run backend with `--urls http://0.0.0.0:5162`) |
 
-Also fill in `ARCGIS_API_KEY` and `ARCGIS_LICENSE_KEY` (ask the team for the values). Never commit `.env`.
+Also fill in `ARCGIS_API_KEY` and `ARCGIS_LICENSE_KEY` (ask the team for the values). Never commit `.env`. On iOS physical devices, select your Apple Signing Team in Xcode if needed.
 
 ### 3. Run the backend on your computer (optional)
 You only need this if you are changing the backend. The app can use the hosted one.
 
-1. Put the database connection string in `backend/BelongingMaps.API/appsettings.Development.json` (this file is not committed), or set the `ConnectionStrings__DefaultConnection` environment variable.
-2. Start the API:
+1. Put the SQL Server connection string in `backend/BelongingMaps.API/appsettings.Development.json` (gitignored), or set the `ConnectionStrings__DefaultConnection` environment variable.
+2. To seed a local `admin` user on startup, set `SEED_ADMIN_PASSWORD` (unset it afterward if you don't want the password reset on every restart). Optionally set `Jwt:Key` (at least 32 characters) so admin logins survive restarts.
+3. Start the API:
    ```bash
    cd backend/BelongingMaps.API
    dotnet run
    ```
-3. Open `http://localhost:5162/swagger` to see and try every endpoint.
+4. Open `http://localhost:5162/swagger` to see and try every endpoint.
 
 The API applies any new database migrations when it starts.
 
 ## Deployment
 
-**Backend:** the API runs on Azure App Service at `https://belongingmaps-api.azurewebsites.net`. Its settings, such as the database connection and `Jwt:Key`, are stored in the Azure web app, not in the code. To deploy a new version:
+**Backend:** the API runs on Azure App Service at `https://belongingmaps-api.azurewebsites.net`. Configure these app settings in Azure (not in code), enable the App Service's **Managed Identity** with access to Azure Communication Services, and allow Azure SQL firewall access:
+
+- `ConnectionStrings:DefaultConnection` — Azure SQL connection string
+- `Jwt:Key` — signing key (at least 32 characters)
+- `Email:AcsEndpoint`, `Email:Sender`, `Email:RecoveryAddress` — Azure Communication Services settings for admin password reset
+- Optional: `Swagger:Enabled` (`true` to expose `/swagger` in production), `RateLimit:AuthPerMinute` (default `10`). Do not leave `SEED_ADMIN_PASSWORD` set after initial seeding.
+
+To deploy a new version (requires `az login`; zip the *contents* of `publish/`, including `wwwroot/`, at the root of `app.zip`, and clean `publish/`/`app.zip` afterward):
 
 ```bash
 dotnet publish backend/BelongingMaps.API -c Release -o publish
@@ -183,7 +196,10 @@ dotnet publish backend/BelongingMaps.API -c Release -o publish
 az webapp deploy -g rg-belongingmaps -n belongingmaps-api --src-path app.zip --type zip
 ```
 
-**Mobile app:** release builds use the hosted backend automatically. Pass the ArcGIS keys when building:
+**Mobile app:** release builds use `https://belongingmaps-api.azurewebsites.net` automatically (unless overridden with `--dart-define=API_BASE_URL=https://...`). Make sure `dart run arcgis_maps install` has been run, keep ArcGIS keys blank in `.env`, and pass them via `--dart-define`:
+
+- **Android (Google Play):** requires the gitignored `mobile/belonging_maps_app/android/key.properties` (`storePassword`, `keyPassword`, `keyAlias`, `storeFile`) and the upload keystore.
+- **iOS (App Store / TestFlight):** requires macOS, Xcode, CocoaPods, and Apple Developer signing for `com.winn.belongingmapsapp`.
 
 ```bash
 cd mobile/belonging_maps_app
@@ -193,7 +209,7 @@ flutter build appbundle --release --dart-define=ARCGIS_API_KEY=<key> --dart-defi
 flutter build ipa --release --dart-define=ARCGIS_API_KEY=<key> --dart-define=ARCGIS_LICENSE_KEY=<license>
 ```
 
-Raise the `version` in `pubspec.yaml` before each store upload. The privacy policy for the store listings is served at `https://belongingmaps-api.azurewebsites.net/privacy`.
+Bump `version` (`x.y.z+<build>`) in `pubspec.yaml` before each store upload. The store privacy policy is at `https://belongingmaps-api.azurewebsites.net/privacy`, the support page is at `https://belongingmaps-api.azurewebsites.net/support`, and store privacy form answers are in [docs/store/privacy-form-answers.md](docs/store/privacy-form-answers.md).
 
 ## API Endpoints
 
