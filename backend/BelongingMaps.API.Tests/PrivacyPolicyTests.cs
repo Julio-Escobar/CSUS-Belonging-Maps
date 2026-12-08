@@ -22,4 +22,19 @@ public class PrivacyPolicyTests : IClassFixture<ApiFactory>
         Assert.Contains("Belonging Maps Privacy Policy", page);
         Assert.Contains("csusbelongingmapsdb@outlook.com", page);
     }
+
+    // The App Store listing needs a support URL.
+    [Fact]
+    public async Task Support_ReturnsTheSupportPage()
+    {
+        var response = await _client.GetAsync("/support");
+
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+
+        var page = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Belonging Maps Support", page);
+        Assert.Contains("csusbelongingmapsdb@outlook.com", page);
+        Assert.Contains("href=\"/privacy\"", page);
+    }
 }
