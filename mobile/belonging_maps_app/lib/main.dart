@@ -21,7 +21,10 @@ const String _arcGisLicenseKeyDefine = String.fromEnvironment(
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load();
+  // .env isn't bundled anymore (keys come from --dart-define), so a missing
+  // file has to be fine. Without isOptional this throws and the app sits on
+  // the splash screen forever.
+  await dotenv.load(isOptional: true);
 
   final definedApiKey = _arcGisApiKeyDefine.trim();
   final apiKey = definedApiKey.isNotEmpty
